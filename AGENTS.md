@@ -38,8 +38,9 @@ The repository may not yet contain an implementation. Do not describe roadmap it
 - Cover rejection, cancellation, invalid tokens, bad integrity values, empty files, and large files across the MVP verification plan. Failed receives must not appear as complete files.
 - Do not add unrelated tooling or claim broader verification than was performed.
 
-## Documentation and changes
+## Licensing and documentation
 
+- Preserve this project's Apache-2.0 copyright/license notices. Do not copy LocalSend source code or substantial protocol-document text into this repository without checking and preserving the applicable license and attribution. The LocalSend application is Apache-2.0, but the separate protocol repository has no license file visible; prefer independent implementations and link to its specification. Check every added dependency and asset under its own license before distribution.
 - Keep README useful as the project entry point for purpose, current status, supported behavior, and next steps.
 - Record protocol sources, the selected official client version, and meaningful implementation decisions in documentation as those are established.
 - Distinguish confirmed facts, implementation behavior, and proposed design. Mark unresolved platform or MyGo capabilities for verification.

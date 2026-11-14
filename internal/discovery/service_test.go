@@ -101,7 +101,7 @@ func TestRegisterHandlerRecordsPeer(t *testing.T) {
 	}
 }
 
-func TestRegisterHandlerRejectsProtocolMismatch(t *testing.T) {
+func TestRegisterHandlerAcceptsHTTPSPeerOverHTTPTransport(t *testing.T) {
 	service := testService(t, v2.ProtocolHTTP)
 	peer := v2.DeviceInfo{
 		Alias:       "peer",
@@ -116,11 +116,60 @@ func TestRegisterHandlerRejectsProtocolMismatch(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, v2.RegisterPath, bytes.NewReader(body))
 	service.routes().ServeHTTP(recorder, request)
 
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", recorder.Code)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", recorder.Code)
 	}
-	if len(service.Devices()) != 0 {
-		t.Fatal("protocol mismatch was recorded")
+	devices := service.Devices()
+	if len(devices) != 1 {
+		t.Fatalf("devices = %d, want 1", len(devices))
+	}
+	if address, ok := devices[0].PrimaryAddress(); !ok || address.Protocol != v2.ProtocolHTTPS {
+		t.Errorf("address = %#v, want peer protocol https", address)
+	}
+}
+
+func TestHTTPSRegisterHandlerAcceptsHTTPPeerProtocol(t *testing.T) {
+	service := testService(t, v2.ProtocolHTTPS)
+	peerIdentity, err := GenerateIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	server := httptest.NewUnstartedServer(service.routes())
+	server.TLS = service.serverTLSConfig()
+	server.StartTLS()
+	defer server.Close()
+
+	peer := v2.DeviceInfo{
+		Alias:       "http-peer",
+		Version:     "2.2",
+		Fingerprint: peerIdentity.Fingerprint(),
+		Port:        9999,
+		Protocol:    v2.ProtocolHTTP,
+	}
+	body, _ := json.Marshal(peer)
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{
+		Certificates:       []tls.Certificate{peerIdentity.Certificate()},
+		InsecureSkipVerify: true,
+	}}}
+	response, err := client.Post(server.URL+v2.RegisterPath, "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.StatusCode)
+	}
+
+	devices := service.Devices()
+	if len(devices) != 1 {
+		t.Fatalf("devices = %d, want 1", len(devices))
+	}
+	if devices[0].Fingerprint != peerIdentity.Fingerprint() {
+		t.Errorf("fingerprint = %s, want certificate fingerprint %s", devices[0].Fingerprint, peerIdentity.Fingerprint())
+	}
+	if address, ok := devices[0].PrimaryAddress(); !ok || address.Protocol != v2.ProtocolHTTP {
+		t.Errorf("address = %#v, want peer protocol http", address)
 	}
 }
 

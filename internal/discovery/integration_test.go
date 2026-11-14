@@ -16,21 +16,28 @@ func TestServicesDiscoverEachOtherOverMulticast(t *testing.T) {
 	}
 	requireMulticastInterface(t)
 
-	for _, protocol := range []v2.Protocol{v2.ProtocolHTTP, v2.ProtocolHTTPS} {
-		t.Run(string(protocol), func(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		first, second v2.Protocol
+	}{
+		{name: "http", first: v2.ProtocolHTTP, second: v2.ProtocolHTTP},
+		{name: "https", first: v2.ProtocolHTTPS, second: v2.ProtocolHTTPS},
+		{name: "mixed-http-https", first: v2.ProtocolHTTP, second: v2.ProtocolHTTPS},
+	} {
+		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			runDiscoveryPair(t, protocol)
+			runDiscoveryPair(t, test.first, test.second)
 		})
 	}
 }
 
-func runDiscoveryPair(t *testing.T, protocol v2.Protocol) {
+func runDiscoveryPair(t *testing.T, firstProtocol, secondProtocol v2.Protocol) {
 	t.Helper()
 
 	group := netip.MustParseAddr("239.255.42.99")
 	multicastPort := freeUDPPort(t)
-	first, firstIdentity := integrationService(t, "alpha", protocol, group, multicastPort)
-	second, secondIdentity := integrationService(t, "beta", protocol, group, multicastPort)
+	first, firstIdentity := integrationService(t, "alpha", firstProtocol, group, multicastPort)
+	second, secondIdentity := integrationService(t, "beta", secondProtocol, group, multicastPort)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	errs := make(chan error, 2)
@@ -63,11 +70,11 @@ func runDiscoveryPair(t *testing.T, protocol v2.Protocol) {
 	if secondSawFirst.Fingerprint != firstIdentity.Fingerprint() {
 		t.Errorf("second saw fingerprint %s, want %s", secondSawFirst.Fingerprint, firstIdentity.Fingerprint())
 	}
-	if address, ok := firstSawSecond.PrimaryAddress(); !ok || address.Port != second.Port() {
-		t.Errorf("first saw address %#v, want port %d", address, second.Port())
+	if address, ok := firstSawSecond.PrimaryAddress(); !ok || address.Port != second.Port() || address.Protocol != secondProtocol {
+		t.Errorf("first saw address %#v, want port %d and protocol %s", address, second.Port(), secondProtocol)
 	}
-	if address, ok := secondSawFirst.PrimaryAddress(); !ok || address.Port != first.Port() {
-		t.Errorf("second saw address %#v, want port %d", address, first.Port())
+	if address, ok := secondSawFirst.PrimaryAddress(); !ok || address.Port != first.Port() || address.Protocol != firstProtocol {
+		t.Errorf("second saw address %#v, want port %d and protocol %s", address, first.Port(), firstProtocol)
 	}
 
 	cancel()

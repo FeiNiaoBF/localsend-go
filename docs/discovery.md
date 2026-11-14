@@ -91,6 +91,8 @@ sequenceDiagram
 
 原因：调用方已经知道它注册的目标 IP/端口/协议；响应只补充设备身份和展示字段。UDP 回退消息则把 `announce` 设为 `false`，其余字段与公告相同。
 
+注册请求体里的 `protocol` 描述**发送方自己的 HTTP 服务**，不是发送该请求时使用的传输协议；两者可以不同（例如对端服务是 HTTPS，但用 HTTP 注册到本机）。接收方不能要求它与本次连接协议一致，而应把 `protocol` 记录为对端地址的协议。
+
 ## 4. 实现结构
 
 ```text
@@ -158,7 +160,7 @@ go run ./cmd/cli -alias "Go Device 2" -port 53318 `
 已执行的检查：
 
 ```text
-go test ./... -count=1    # 35 passed
+go test ./... -count=1    # 37 passed
 go vet ./...              # clean
 ```
 

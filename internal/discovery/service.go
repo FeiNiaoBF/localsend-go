@@ -612,10 +612,8 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	actualProtocol := v2.ProtocolHTTP
 	var certFingerprint string
 	if r.TLS != nil {
-		actualProtocol = v2.ProtocolHTTPS
 		if len(r.TLS.PeerCertificates) == 0 {
 			http.Error(w, "client certificate required", http.StatusUnauthorized)
 			return
@@ -625,10 +623,6 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		certFingerprint = fingerprintDER(r.TLS.PeerCertificates[0].Raw)
-	}
-	if info.Protocol != actualProtocol {
-		http.Error(w, "protocol does not match the transport", http.StatusBadRequest)
-		return
 	}
 
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -669,7 +663,7 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 		Addresses: []Address{{
 			IP:       remoteIP,
 			Port:     info.Port,
-			Protocol: actualProtocol,
+			Protocol: info.Protocol,
 		}},
 		LastSeen: time.Now(),
 	})

@@ -74,7 +74,7 @@ go run ./cmd/cli -alias "Go Device 2" -port 53318 `
 本轮已执行的检查：
 
 ```text
-go test ./... -count=1   # 35 passed
+go test ./... -count=1   # 37 passed
 go vet ./...             # clean
 ```
 

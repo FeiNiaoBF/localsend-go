@@ -35,6 +35,7 @@ const (
 	registerCooldownRetention   = 10 * time.Minute
 	maxRegisterCooldownEntries  = 4096
 	maxConsecutiveReceiveErrors = 10
+	maxHTTPConnections          = 256
 	eventChannelCapacity        = 64
 )
 
@@ -256,20 +257,12 @@ func (s *Service) Run(ctx context.Context) (runErr error) {
 		// positive delta must not race with Wait.
 		defer s.wg.Done()
 
-		// Copy the interface value (two words); the socket is shared. Reassigning
-		// the captured variable would write what the rest of Run reads.
-		serveListener := listener
-		serveListener = netutil.LimitListener(serveListener, 256)
+		// Limit raw TCP accepts, then wrap with TLS: Serve must still receive
+		// *tls.Conn so net/http populates r.TLS. Wrapping the TLS listener with
+		// the limiter would hide that type and skip TLS handling.
+		serveListener := netutil.LimitListener(listener, maxHTTPConnections)
 		if s.cfg.Protocol == v2.ProtocolHTTPS {
-			// Known defect: this wraps the raw listener again and discards the
-			// limiter above, so HTTPS accepts are unbounded. It should be
-			// tls.NewListener(serveListener, ...).
-			//
-			// The order cannot be reversed either: LimitListener wraps accepted
-			// connections in its own type, and net/http detects TLS through
-			// ConnectionState(). Wrapping the TLS listener would leave r.TLS nil
-			// and silently skip the fingerprint checks.
-			serveListener = tls.NewListener(listener, s.serverTLSConfig())
+			serveListener = tls.NewListener(serveListener, s.serverTLSConfig())
 		}
 
 		// Serve runs one goroutine per connection, never returns nil, and closes

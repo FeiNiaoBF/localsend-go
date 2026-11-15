@@ -28,7 +28,7 @@ func testService(t *testing.T, protocol v2.Protocol) *Service {
 		Alias:          "test-device",
 		DeviceType:     v2.DeviceHeadless,
 		Protocol:       protocol,
-		HTTPPort:       12345,
+		Port:           12345,
 		Identity:       identity,
 		Logger:         testLogger(),
 		MulticastGroup: netip.MustParseAddr("224.0.0.167"),
@@ -37,10 +37,13 @@ func testService(t *testing.T, protocol v2.Protocol) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.buildPayloads(); err != nil {
-		t.Fatal(err)
-	}
 	return service
+}
+
+func testMux(service *Service) *http.ServeMux {
+	mux := http.NewServeMux()
+	service.RegisterRoutes(mux)
+	return mux
 }
 
 func testLogger() *slog.Logger {
@@ -67,7 +70,7 @@ func TestRegisterHandlerRecordsPeer(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, v2.RegisterPath, bytes.NewReader(body))
 	request.RemoteAddr = "192.168.1.50:40000"
-	service.routes().ServeHTTP(recorder, request)
+	testMux(service).ServeHTTP(recorder, request)
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
@@ -115,7 +118,7 @@ func TestRegisterHandlerAcceptsHTTPSPeerOverHTTPTransport(t *testing.T) {
 
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, v2.RegisterPath, bytes.NewReader(body))
-	service.routes().ServeHTTP(recorder, request)
+	testMux(service).ServeHTTP(recorder, request)
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", recorder.Code)
@@ -136,7 +139,7 @@ func TestHTTPSRegisterHandlerAcceptsHTTPPeerProtocol(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server := httptest.NewUnstartedServer(service.routes())
+	server := httptest.NewUnstartedServer(testMux(service))
 	server.TLS = security.ServerTLSConfig(service.cfg.Identity)
 	server.StartTLS()
 	defer server.Close()
@@ -178,7 +181,7 @@ func TestRegisterHandlerRejectsOversizedBody(t *testing.T) {
 	service := testService(t, v2.ProtocolHTTP)
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, v2.RegisterPath, bytes.NewReader(make([]byte, maxRegisterBodySize+1)))
-	service.routes().ServeHTTP(recorder, request)
+	testMux(service).ServeHTTP(recorder, request)
 
 	if recorder.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d, want 413", recorder.Code)
@@ -198,7 +201,7 @@ func TestRegisterHandlerIgnoresOwnFingerprint(t *testing.T) {
 
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, v2.RegisterPath, bytes.NewReader(body))
-	service.routes().ServeHTTP(recorder, request)
+	testMux(service).ServeHTTP(recorder, request)
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", recorder.Code)
@@ -215,7 +218,7 @@ func TestHTTPSRegisterHandlerUsesClientCertificateFingerprint(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server := httptest.NewUnstartedServer(service.routes())
+	server := httptest.NewUnstartedServer(testMux(service))
 	server.TLS = security.ServerTLSConfig(service.cfg.Identity)
 	server.StartTLS()
 	defer server.Close()
@@ -257,7 +260,7 @@ func TestHTTPSRegisterHandlerIgnoresSpoofedFingerprint(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server := httptest.NewUnstartedServer(service.routes())
+	server := httptest.NewUnstartedServer(testMux(service))
 	server.TLS = security.ServerTLSConfig(service.cfg.Identity)
 	server.StartTLS()
 	defer server.Close()

@@ -15,9 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"localsend-go/internal/discovery"
+	"localsend-go/internal/app"
 	v2 "localsend-go/internal/protocol/v2"
-	"localsend-go/internal/security"
 )
 
 func main() {
@@ -25,9 +24,8 @@ func main() {
 }
 
 func run() int {
-	// run wires the CLI together: parse flags, validate at the type boundaries,
-	// load the identity, build the service, pump events to stdout, then block in
-	// Run until shutdown. It owns the exit code and nothing else.
+	// run parses flags, validates the flag-level conversions, builds the
+	// composition root, prints events, and blocks in app.Run until shutdown.
 	defaultAlias, err := os.Hostname()
 	if err != nil || defaultAlias == "" {
 		defaultAlias = "localsend-go"
@@ -68,10 +66,9 @@ func run() int {
 	}
 	// 53317 is only the default, not the only valid value: several instances on
 	// one host, port conflicts, and matching a configured LocalSend peer all
-	// need another port. flag.Int yields an int and Config.HTTPPort is a uint16,
-	// and Go's integer conversions truncate silently (-1 becomes 65535, 70000
-	// becomes 4464), so the range is checked here, where the type guarantee ends.
-	// The lower bound is < 0 rather than <= 0: zero means "let the OS choose".
+	// need another port. flag.Int yields an int and the app config takes a
+	// uint16, and Go's integer conversions truncate silently, so the range is
+	// checked here. Zero means "let the OS choose".
 	if *port < 0 || *port > 65535 {
 		fmt.Fprintf(os.Stderr, "invalid -port: %d\n", *port)
 		return 1
@@ -86,27 +83,21 @@ func run() int {
 		return 1
 	}
 
-	identity, err := security.LoadOrCreateIdentity(*identityDir)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "load identity: %v\n", err)
-		return 1
-	}
-
-	service, err := discovery.New(discovery.Config{
+	application, err := app.New(app.Config{
 		Alias:            *alias,
 		DeviceModel:      *deviceModel,
 		DeviceType:       v2.DeviceType(*deviceType),
 		Protocol:         protocol,
-		HTTPPort:         uint16(*port),
+		Port:             uint16(*port),
 		MulticastGroup:   group,
 		MulticastPort:    groupPort,
-		Identity:         identity,
+		IdentityDir:      *identityDir,
 		RegisterTimeout:  *registerTimeout,
 		AnnounceInterval: *announceInterval,
 		Logger:           logger,
 	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "configure discovery: %v\n", err)
+		fmt.Fprintf(os.Stderr, "configure app: %v\n", err)
 		return 1
 	}
 
@@ -116,15 +107,10 @@ func run() int {
 	defer stop()
 
 	if !*jsonOutput {
-		// -port 0 lets the OS choose, so *port is not the port that will be
-		// used. The authoritative value is logged by the service once bound.
-		// The banner is for humans, so -json mode leaves stdout to events.
-		portDescription := "auto"
-		if *port != 0 {
-			portDescription = strconv.Itoa(*port)
-		}
-		fmt.Printf("localsend-go discovery: alias=%q fingerprint=%s protocol=%s port=%s group=%s:%d\n",
-			*alias, identity.Fingerprint(), protocol, portDescription, group, groupPort)
+		// The banner is for humans; app.Port is authoritative even when -port
+		// was zero. -json mode leaves stdout to events.
+		fmt.Printf("localsend-go discovery: alias=%q fingerprint=%s protocol=%s port=%d group=%s:%d\n",
+			*alias, application.Info().Fingerprint, protocol, application.Port(), group, groupPort)
 	}
 
 	// Run and ranging over Events both block until shutdown, and a goroutine can
@@ -139,14 +125,14 @@ func run() int {
 		defer close(printerDone)
 		// range drains buffered events before observing the close, so nothing
 		// emitted before shutdown is lost.
-		for event := range service.Events() {
+		for event := range application.Events() {
 			printEvent(event, *jsonOutput)
 		}
 	}()
 
 	// Run's deferred closeEvents closes the channel on every return path, so
 	// this receive cannot block forever.
-	runErr := service.Run(ctx)
+	runErr := application.Run(ctx)
 	// Wait for the final events to be printed; os.Exit would otherwise kill the
 	// printer with buffered events still pending.
 	<-printerDone
@@ -157,15 +143,15 @@ func run() int {
 	return 0
 }
 
-func printEvent(event discovery.Event, asJSON bool) {
+func printEvent(event app.Event, asJSON bool) {
 	if asJSON {
 		kind := "updated"
 		if event.New {
 			kind = "discovered"
 		}
 		output := struct {
-			Event  string           `json:"event"`
-			Device discovery.Device `json:"device"`
+			Event  string `json:"event"`
+			Device any    `json:"device"`
 		}{Event: kind, Device: event.Device}
 		_ = json.NewEncoder(os.Stdout).Encode(output)
 		return

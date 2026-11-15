@@ -1,6 +1,7 @@
-package discovery
+package httpserver
 
 import (
+	"context"
 	"crypto/tls"
 	"net"
 	"net/http"
@@ -8,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	v2 "localsend-go/internal/protocol/v2"
 	"localsend-go/internal/security"
 )
 
@@ -49,16 +49,15 @@ func (pipeAddr) String() string  { return "pipe" }
 func TestServeListenerLimitsConnections(t *testing.T) {
 	tests := []struct {
 		name      string
-		protocol  v2.Protocol
 		tlsConfig *tls.Config
 	}{
-		{name: "http", protocol: v2.ProtocolHTTP},
-		{name: "https", protocol: v2.ProtocolHTTPS, tlsConfig: testTLSConfig(t)},
+		{name: "http"},
+		{name: "https", tlsConfig: testTLSConfig(t)},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			inner := newPipeListener()
-			listener := wrapServeListener(inner, test.protocol, test.tlsConfig, 1)
+			listener := wrapListener(inner, test.tlsConfig, 1)
 			t.Cleanup(func() { _ = listener.Close() })
 
 			serverConn1, clientConn1 := net.Pipe()
@@ -70,7 +69,7 @@ func TestServeListenerLimitsConnections(t *testing.T) {
 				t.Fatalf("first Accept: %v", err)
 			}
 			t.Cleanup(func() { _ = first.Close() })
-			if test.protocol == v2.ProtocolHTTPS {
+			if test.tlsConfig != nil {
 				if _, ok := first.(*tls.Conn); !ok {
 					t.Fatalf("first Accept returned %T, want *tls.Conn", first)
 				}
@@ -127,7 +126,7 @@ func TestServeListenerHTTPSPreservesTLSState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener := wrapServeListener(rawListener, v2.ProtocolHTTPS, serverConfig, 4)
+	listener := wrapListener(rawListener, serverConfig, 4)
 	t.Cleanup(func() { _ = listener.Close() })
 
 	type observation struct {
@@ -191,4 +190,37 @@ func testTLSConfig(t *testing.T) *tls.Config {
 		t.Fatal(err)
 	}
 	return security.ServerTLSConfig(identity)
+}
+
+func TestNewBindsEphemeralPort(t *testing.T) {
+	server, err := New(Config{Port: 0, Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = server.Close() })
+
+	if server.Port() == 0 {
+		t.Fatal("Port() returned 0 after binding an ephemeral port")
+	}
+	if server.Addr() == nil {
+		t.Fatal("Addr() returned nil")
+	}
+}
+
+func TestNewRejectsInvalidLimit(t *testing.T) {
+	if _, err := New(Config{Port: 0, Limit: 0}); err == nil {
+		t.Fatal("New accepted a non-positive connection limit")
+	}
+}
+
+func TestServeRejectsNilHandler(t *testing.T) {
+	server, err := New(Config{Port: 0, Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = server.Close() })
+
+	if err := server.Serve(context.Background(), nil); err == nil {
+		t.Fatal("Serve accepted a nil handler")
+	}
 }

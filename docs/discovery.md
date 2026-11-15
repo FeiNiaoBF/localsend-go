@@ -99,8 +99,12 @@ sequenceDiagram
 cmd/cli/main.go                 发现 CLI：启动服务、打印设备事件
 internal/protocol/v2/           v2.2 wire 类型、严格 JSON 解析、字段校验
 internal/security/              身份生成/加载、证书指纹、自签名校验、TLS 策略
+internal/httpserver/            TCP 监听、TLS 包装、连接限制、HTTP 生命周期
+internal/app/                   组合根：身份、端口、路由、启动与关停
 internal/discovery/             组播 socket、注册客户端/服务端、设备表、生命周期
 ```
+
+`app.New` 先加载身份并绑定端口，再把实际端口交给 discovery；`app.Run` 先启动 HTTP server，再启动组播，关停时先停 discovery、后 Shutdown server。discovery 只通过 `RegisterRoutes` 注册路由，不再打开 TCP listener。
 
 `golang.org/x/net/ipv4` 用于设置 `IP_MULTICAST_IF` 和按网卡加入组播。Go 标准库没有直接暴露按网卡发送组播的接口；`golang.org/x/sys/unix` 仅用于 Linux 的 `SO_REUSEPORT`。两者均为 BSD 许可。
 
@@ -162,7 +166,7 @@ go run ./cmd/cli -alias "Go Device 2" -port 53318 `
 已执行的检查：
 
 ```text
-go test ./... -count=1    # 45 passed
+go test ./... -count=1    # 49 passed
 go vet ./...              # clean
 ```
 

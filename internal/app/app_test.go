@@ -1,0 +1,231 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"testing"
+	"time"
+
+	"localsend-go/internal/discovery"
+	v2 "localsend-go/internal/protocol/v2"
+)
+
+func TestAppInfoOnEphemeralPort(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multicast integration test")
+	}
+	requireMulticastInterface(t)
+
+	application := newTestApp(t, "info", v2.ProtocolHTTP, testMulticastGroup, freeUDPPort(t))
+	if application.Port() == 0 {
+		t.Fatal("app has no bound port")
+	}
+	if application.Info().Port != application.Port() {
+		t.Fatalf("Info().Port = %d, want bound port %d", application.Info().Port, application.Port())
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	runErr := make(chan error, 1)
+	go func() { runErr <- application.Run(ctx) }()
+
+	deadline := time.Now().Add(3 * time.Second)
+	var response *http.Response
+	var err error
+	for {
+		response, err = http.Get(fmt.Sprintf("http://127.0.0.1:%d%s", application.Port(), v2.InfoPath))
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("GET /info did not become reachable: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("GET /info status = %d, want 200", response.StatusCode)
+	}
+	var info v2.RegisterResponse
+	if err := json.NewDecoder(response.Body).Decode(&info); err != nil {
+		t.Fatal(err)
+	}
+	if info.Alias != "info" {
+		t.Errorf("alias = %q, want info", info.Alias)
+	}
+
+	cancel()
+	select {
+	case err := <-runErr:
+		if err != nil {
+			t.Fatalf("Run returned error: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not return after cancellation")
+	}
+	select {
+	case _, ok := <-application.Events():
+		if ok {
+			t.Fatal("event channel remained open after Run returned")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("event channel did not close after Run returned")
+	}
+}
+
+func TestAppsDiscoverEachOther(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multicast integration test")
+	}
+	requireMulticastInterface(t)
+
+	tests := []struct {
+		name          string
+		first, second v2.Protocol
+	}{
+		{name: "http", first: v2.ProtocolHTTP, second: v2.ProtocolHTTP},
+		{name: "https", first: v2.ProtocolHTTPS, second: v2.ProtocolHTTPS},
+		{name: "mixed-http-https", first: v2.ProtocolHTTP, second: v2.ProtocolHTTPS},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			runAppPair(t, test.first, test.second)
+		})
+	}
+}
+
+func runAppPair(t *testing.T, firstProtocol, secondProtocol v2.Protocol) {
+	t.Helper()
+
+	group := testMulticastGroup
+	multicastPort := freeUDPPort(t)
+	first := newTestApp(t, "alpha", firstProtocol, group, multicastPort)
+	second := newTestApp(t, "beta", secondProtocol, group, multicastPort)
+
+	firstCtx, stopFirst := context.WithCancel(context.Background())
+	secondCtx, stopSecond := context.WithCancel(context.Background())
+	firstErr := make(chan error, 1)
+	secondErr := make(chan error, 1)
+	go func() { firstErr <- first.Run(firstCtx) }()
+	go func() { secondErr <- second.Run(secondCtx) }()
+	t.Cleanup(func() {
+		stopFirst()
+		stopSecond()
+		waitAppStop(t, firstErr)
+		waitAppStop(t, secondErr)
+	})
+
+	firstSawSecond := waitForConfirmedPeer(t, first, "beta", 10*time.Second)
+	secondSawFirst := waitForConfirmedPeer(t, second, "alpha", 10*time.Second)
+
+	if firstSawSecond.Fingerprint != second.Info().Fingerprint {
+		t.Errorf("first saw fingerprint %s, want %s", firstSawSecond.Fingerprint, second.Info().Fingerprint)
+	}
+	if secondSawFirst.Fingerprint != first.Info().Fingerprint {
+		t.Errorf("second saw fingerprint %s, want %s", secondSawFirst.Fingerprint, first.Info().Fingerprint)
+	}
+	if address, ok := firstSawSecond.PrimaryAddress(); !ok || address.Port != second.Port() || address.Protocol != secondProtocol {
+		t.Errorf("first saw address %#v, want port %d and protocol %s", address, second.Port(), secondProtocol)
+	}
+	if address, ok := secondSawFirst.PrimaryAddress(); !ok || address.Port != first.Port() || address.Protocol != firstProtocol {
+		t.Errorf("second saw address %#v, want port %d and protocol %s", address, first.Port(), firstProtocol)
+	}
+}
+
+func newTestApp(t *testing.T, alias string, protocol v2.Protocol, group netip.Addr, multicastPort uint16) *App {
+	t.Helper()
+	application, err := New(Config{
+		Alias:          alias,
+		DeviceType:     v2.DeviceHeadless,
+		Protocol:       protocol,
+		Port:           0,
+		MulticastGroup: group,
+		MulticastPort:  multicastPort,
+		IdentityDir:    t.TempDir(),
+		Logger:         testLogger(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return application
+}
+
+func waitForConfirmedPeer(t *testing.T, application *App, alias string, timeout time.Duration) discovery.Device {
+	t.Helper()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		select {
+		case event, ok := <-application.Events():
+			if !ok {
+				t.Fatalf("event stream closed while waiting for %q", alias)
+			}
+			if event.Device.Alias == alias && event.Device.Confirmed {
+				return event.Device
+			}
+		case <-timer.C:
+			t.Fatalf("timed out waiting for %q; devices: %#v", alias, application.Devices())
+		}
+	}
+}
+
+func waitAppStop(t *testing.T, errs <-chan error) {
+	t.Helper()
+	select {
+	case err := <-errs:
+		if err != nil {
+			t.Errorf("app stopped with error: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("timed out waiting for app shutdown")
+	}
+}
+
+var testMulticastGroup = netip.MustParseAddr("239.255.42.99")
+
+func freeUDPPort(t *testing.T) uint16 {
+	t.Helper()
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero, Port: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := conn.LocalAddr().(*net.UDPAddr).Port
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return uint16(port)
+}
+
+func requireMulticastInterface(t *testing.T) {
+	t.Helper()
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range interfaces {
+		iface := &interfaces[i]
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagMulticast == 0 {
+			continue
+		}
+		addresses, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, address := range addresses {
+			if ipNet, ok := address.(*net.IPNet); ok && ipNet.IP.To4() != nil {
+				return
+			}
+		}
+	}
+	t.Skip("no multicast-capable IPv4 interface")
+}
+
+func testLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelError + 1}))
+}

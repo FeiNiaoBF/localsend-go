@@ -3,7 +3,6 @@ package discovery
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,8 +19,6 @@ import (
 
 	v2 "localsend-go/internal/protocol/v2"
 	"localsend-go/internal/security"
-
-	"golang.org/x/net/netutil"
 )
 
 // Resource budgets, not protocol rules. They bound memory (datagram and body
@@ -35,7 +32,6 @@ const (
 	registerCooldownRetention   = 10 * time.Minute
 	maxRegisterCooldownEntries  = 4096
 	maxConsecutiveReceiveErrors = 10
-	maxHTTPConnections          = 256
 	eventChannelCapacity        = 64
 )
 
@@ -48,8 +44,9 @@ type Config struct {
 	// Protocol is the scheme of this device's HTTP server.
 	Protocol v2.Protocol
 
-	// HTTPPort is the register server port. Zero lets the OS choose one.
-	HTTPPort uint16
+	// Port is the actual register server port. The composition root binds the
+	// listener first and passes the resulting port; zero is not allowed.
+	Port uint16
 
 	// MulticastGroup and MulticastPort default to 224.0.0.167:53317.
 	MulticastGroup netip.Addr
@@ -76,20 +73,13 @@ type Event struct {
 	New    bool
 }
 
-// Service discovers LocalSend peers over UDP multicast and answers register
-// requests over HTTP(S).
+// Service discovers LocalSend peers over UDP multicast and registers its HTTP
+// handlers with a mux owned by the composition root.
 //
-// Fields are best read by who writes them. New fixes cfg, log, info, store,
-// events, register, and httpClient. Run writes httpServer and the three payload
-// slices once, before any worker starts. mcast and port are published through
-// atomics. Everything else is mutated under a lock: inflight and lastRegister
-// under inflightMu, eventsClosed under emitMu, the device map under Store.mu.
-//
-// The fields written once in Run have neither a lock nor an atomic; their
-// visibility relies on the happens-before edge of the go statements that start
-// the workers. That covers only goroutines this package starts. Info and
-// Announce can also be called from outside while Run is initializing, which is
-// a real race the API does not rule out.
+// New fixes cfg, log, info, store, events, register, httpClient, and the three
+// payload slices. Run only publishes the multicast transport and starts the
+// multicast loops. mcast is atomic; inflight and lastRegister are protected by
+// inflightMu, eventsClosed by emitMu, and the device map by Store.mu.
 type Service struct {
 	cfg   Config
 	log   *slog.Logger
@@ -102,8 +92,6 @@ type Service struct {
 
 	httpClient *http.Client
 	mcast      atomic.Pointer[multicastTransport]
-	httpServer *http.Server
-	port       atomic.Uint32
 
 	wg           sync.WaitGroup
 	register     chan struct{}
@@ -148,6 +136,9 @@ func New(cfg Config) (*Service, error) {
 	if cfg.Identity == nil {
 		return nil, fmt.Errorf("identity is required")
 	}
+	if cfg.Port == 0 {
+		return nil, fmt.Errorf("port must not be zero")
+	}
 	if cfg.RegisterTimeout <= 0 {
 		cfg.RegisterTimeout = 2 * time.Second
 	}
@@ -161,7 +152,7 @@ func New(cfg Config) (*Service, error) {
 		DeviceModel: cfg.DeviceModel,
 		DeviceType:  cfg.DeviceType,
 		Fingerprint: cfg.Identity.Fingerprint(),
-		Port:        cfg.HTTPPort,
+		Port:        cfg.Port,
 		Protocol:    cfg.Protocol,
 		Download:    false,
 	}
@@ -177,110 +168,41 @@ func New(cfg Config) (*Service, error) {
 		lastRegister: make(map[string]time.Time),
 		httpClient:   newRegisterClient(cfg.Identity),
 	}
-	// HTTPPort may be zero so the OS can choose, but DeviceInfo.Validate rejects
-	// a zero port. Validate a copy with a placeholder; Run replaces it with the
-	// real port once the listener is bound.
-	validationInfo := info
-	if validationInfo.Port == 0 {
-		validationInfo.Port = 1 // the real port is assigned by Run
-	}
-	if err := validationInfo.Validate(); err != nil {
+	if err := info.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid own device info: %w", err)
+	}
+	if err := service.buildPayloads(); err != nil {
+		return nil, err
 	}
 	return service, nil
 }
 
-// Run starts the register server, joins the multicast group, announces this
-// device, and blocks until ctx is cancelled or a listener fails.
-//
-// Initialization order is load-bearing. Bind TCP first: when cfg.HTTPPort is
-// zero, only the bind reveals the port. Then fill that port into DeviceInfo,
-// because announcements and register requests carry it. Then join the multicast
-// group, because ReadFrom is meaningless before that. Then encode the payloads,
-// which embed the port. Then publish the transport, the point where Announce
-// starts working. Then build the HTTP server. Finally start the workers,
-// serving first because a peer may register us immediately.
+// Run starts multicast discovery and blocks until ctx is cancelled or the
+// multicast listener fails. It does not own an HTTP listener; the composition
+// root serves the routes registered through RegisterRoutes.
 func (s *Service) Run(ctx context.Context) (runErr error) {
 	// Deferred from the first line so every return path closes the event
 	// channel; otherwise the CLI would block forever on <-printerDone.
 	defer s.closeEvents()
 
-	listener, err := net.Listen("tcp4", fmt.Sprintf(":%d", s.cfg.HTTPPort))
-	if err != nil {
-		return fmt.Errorf("listen on TCP port %d: %w", s.cfg.HTTPPort, err)
-	}
-	actualPort := uint16(listener.Addr().(*net.TCPAddr).Port)
-	s.port.Store(uint32(actualPort)) // readable via Port from any goroutine
-	s.info.Port = actualPort         // written once, before any worker starts
-	if err := s.info.Validate(); err != nil {
-		_ = listener.Close()
-		return fmt.Errorf("invalid own device info: %w", err)
-	}
-
 	mcast, err := openMulticast(s.cfg.MulticastPort, s.cfg.MulticastGroup, s.log)
 	if err != nil {
-		_ = listener.Close()
-		return err
-	}
-	if err := s.buildPayloads(); err != nil {
-		_ = mcast.Close()
-		_ = listener.Close()
 		return err
 	}
 	// Publishing the transport is the initialized boundary: before it Announce
 	// must fail; after it every worker loads the same socket.
 	s.mcast.Store(mcast)
 
-	// Every value matters: net/http treats zero as "no limit". ReadHeaderTimeout
-	// also caps the TLS handshake, so a half-open connection lasts five seconds.
-	s.httpServer = &http.Server{
-		Handler:           s.routes(),
-		ReadHeaderTimeout: 5 * time.Second,  // slow-header clients
-		ReadTimeout:       10 * time.Second, // slow request bodies
-		WriteTimeout:      10 * time.Second, // clients that stop reading
-		IdleTimeout:       60 * time.Second, // idle keep-alive connections
-		MaxHeaderBytes:    16 << 10,         // oversized headers
-	}
-
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	// Capacity one with a single writer, so the send can never block. An
-	// unbuffered channel would deadlock this goroutine once Run has already left
-	// the select through ctx.Done, and wg.Wait would hang with it.
-	serveErr := make(chan error, 1)
+	// Capacity one with a single writer, so the send can never block.
 	udpErr := make(chan error, 1)
 
 	s.wg.Add(1)
 	go func() {
 		// Add runs before the goroutine: once the counter could reach zero, a
 		// positive delta must not race with Wait.
-		defer s.wg.Done()
-
-		// Limit raw TCP accepts, then wrap with TLS: Serve must still receive
-		// *tls.Conn so net/http populates r.TLS. Wrapping the TLS listener with
-		// the limiter would hide that type and skip TLS handling.
-		var tlsConfig *tls.Config
-		if s.cfg.Protocol == v2.ProtocolHTTPS {
-			tlsConfig = security.ServerTLSConfig(s.cfg.Identity)
-		}
-		serveListener := wrapServeListener(listener, s.cfg.Protocol, tlsConfig, maxHTTPConnections)
-
-		// Serve runs one goroutine per connection, never returns nil, and closes
-		// the listener before returning. ErrServerClosed means Shutdown or Close
-		// was called: normal shutdown, not a failure.
-		err := s.httpServer.Serve(serveListener)
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			serveErr <- err
-		}
-	}()
-
-	// runCtx, not ctx: teardown cancels it so the loops exit at their next
-	// check. A read already blocked in ReadFrom ignores cancellation, hence
-	// mcast.Close as well. The Err check keeps an intentional close from being
-	// reported as a failure.
-	s.wg.Add(1)
-	go func() {
 		defer s.wg.Done()
 		if err := s.readLoop(runCtx); err != nil && runCtx.Err() == nil {
 			udpErr <- err
@@ -297,7 +219,7 @@ func (s *Service) Run(ctx context.Context) (runErr error) {
 		"alias", s.info.Alias,
 		"fingerprint", s.info.Fingerprint,
 		"protocol", s.info.Protocol,
-		"http_port", actualPort,
+		"http_port", s.info.Port,
 		"multicast_group", s.cfg.MulticastGroup.String(),
 		"multicast_port", s.cfg.MulticastPort,
 	)
@@ -305,25 +227,15 @@ func (s *Service) Run(ctx context.Context) (runErr error) {
 	select {
 	case <-ctx.Done():
 		runErr = nil
-	case err := <-serveErr:
-		runErr = fmt.Errorf("register server: %w", err)
 	case err := <-udpErr:
 		runErr = fmt.Errorf("multicast listener: %w", err)
 	}
 
-	// Teardown order. cancel stops the loops and in-flight register requests.
-	// Close unblocks a pending UDP read, the only way to interrupt it. Shutdown
-	// stops accepting and lets in-flight handlers finish. Close again if
-	// Shutdown exceeds five seconds. Wait for every worker, after which the
-	// deferred closeEvents runs.
+	// cancel stops the loops and in-flight register requests. Close unblocks a
+	// pending UDP read, the only way to interrupt it. Wait for every worker,
+	// after which the deferred closeEvents runs.
 	cancel()
 	_ = mcast.Close()
-
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer shutdownCancel()
-	if err := s.httpServer.Shutdown(shutdownCtx); err != nil {
-		_ = s.httpServer.Close()
-	}
 	s.wg.Wait()
 	return runErr
 }
@@ -354,16 +266,8 @@ func (s *Service) Events() <-chan Event {
 	return s.events
 }
 
-// Port returns the actual register server port after Run has bound it.
-func (s *Service) Port() uint16 {
-	return uint16(s.port.Load())
-}
-
-// Info returns this device's announced information.
-//
-// Unlike Port, it reads ordinary fields, so calling it from another goroutine
-// while Run is initializing races with the port write. The API does not
-// currently document that restriction.
+// Info returns this device's announced information. The port is fixed at
+// construction, so the value is immutable after New returns.
 func (s *Service) Info() v2.DeviceInfo {
 	return s.info
 }
@@ -707,14 +611,12 @@ func (s *Service) registerDevice(ctx context.Context, target Address) (Device, e
 	}, nil
 }
 
-// Method patterns let ServeMux dispatch on the method, so handlers do not
-// inspect r.Method. Unregistered methods yield 405, unknown paths 404, and a
-// GET pattern also matches HEAD.
-func (s *Service) routes() http.Handler {
-	mux := http.NewServeMux()
+// RegisterRoutes registers the discovery HTTP handlers on mux. Method patterns
+// let ServeMux dispatch on the method; unregistered methods yield 405, unknown
+// paths 404, and a GET pattern also matches HEAD.
+func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+v2.RegisterPath, s.handleRegister)
 	mux.HandleFunc("GET "+v2.InfoPath, s.handleInfo)
-	return mux
 }
 
 // handleRegister narrows trust one step at a time: body size, syntax and
@@ -840,20 +742,6 @@ func writeJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(value)
-}
-
-// wrapServeListener bounds simultaneous accepted TCP connections and, for
-// HTTPS, wraps the limited listener in TLS. The limiter must stay inside TLS:
-// http.Server recognizes TLS by the concrete *tls.Conn type, and an outer
-// wrapper would hide it, leaving r.TLS nil in handlers.
-//
-// limit must be positive. tlsConfig must be non-nil when protocol is HTTPS.
-func wrapServeListener(listener net.Listener, protocol v2.Protocol, tlsConfig *tls.Config, limit int) net.Listener {
-	listener = netutil.LimitListener(listener, limit)
-	if protocol == v2.ProtocolHTTPS {
-		listener = tls.NewListener(listener, tlsConfig)
-	}
-	return listener
 }
 
 func newRegisterClient(identity *security.Identity) *http.Client {

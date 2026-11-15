@@ -1,4 +1,4 @@
-package discovery
+package security
 
 import (
 	"crypto/x509"

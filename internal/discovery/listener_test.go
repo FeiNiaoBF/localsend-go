@@ -9,6 +9,7 @@ import (
 	"time"
 
 	v2 "localsend-go/internal/protocol/v2"
+	"localsend-go/internal/security"
 )
 
 type pipeListener struct {
@@ -117,7 +118,7 @@ func TestServeListenerLimitsConnections(t *testing.T) {
 
 func TestServeListenerHTTPSPreservesTLSState(t *testing.T) {
 	serverConfig := testTLSConfig(t)
-	clientIdentity, err := GenerateIdentity()
+	clientIdentity, err := security.GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +138,7 @@ func TestServeListenerHTTPSPreservesTLSState(t *testing.T) {
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		result := observation{tls: r.TLS != nil}
 		if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
-			result.certFingerprint = fingerprintDER(r.TLS.PeerCertificates[0].Raw)
+			result.certFingerprint = security.Fingerprint(r.TLS.PeerCertificates[0].Raw)
 		}
 		observed <- result
 		w.WriteHeader(http.StatusNoContent)
@@ -185,13 +186,9 @@ func TestServeListenerHTTPSPreservesTLSState(t *testing.T) {
 
 func testTLSConfig(t *testing.T) *tls.Config {
 	t.Helper()
-	identity, err := GenerateIdentity()
+	identity, err := security.GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &tls.Config{
-		Certificates: []tls.Certificate{identity.Certificate()},
-		ClientAuth:   tls.RequireAnyClientCert,
-		MinVersion:   tls.VersionTLS12,
-	}
+	return security.ServerTLSConfig(identity)
 }

@@ -74,7 +74,7 @@ go run ./cmd/cli -alias "Go Device 2" -port 53318 `
 本轮已执行的检查：
 
 ```text
-go test ./... -count=1   # 41 passed
+go test ./... -count=1   # 45 passed
 go vet ./...             # clean
 ```
 
@@ -117,10 +117,10 @@ cmd/
   desktop/              计划
 internal/
   protocol/v2/          已实现：v2.2 wire 类型与校验
-  discovery/            已实现：组播、注册、身份、设备表
+  discovery/            已实现：组播、注册、设备表
+  security/             已实现：身份、指纹、TLS 策略
   transport/            计划
   transfer/             计划
-  security/             计划
   app/                  计划
   platform/             计划
 ui/mygo/                计划

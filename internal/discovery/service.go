@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	v2 "localsend-go/internal/protocol/v2"
+	"localsend-go/internal/security"
 
 	"golang.org/x/net/netutil"
 )
@@ -58,7 +58,7 @@ type Config struct {
 	// Identity is the self-signed TLS identity. It is required even in HTTP
 	// mode because register requests to HTTPS peers present it as a client
 	// certificate.
-	Identity *Identity
+	Identity *security.Identity
 
 	// RegisterTimeout bounds each outgoing register request.
 	RegisterTimeout time.Duration
@@ -262,7 +262,7 @@ func (s *Service) Run(ctx context.Context) (runErr error) {
 		// the limiter would hide that type and skip TLS handling.
 		var tlsConfig *tls.Config
 		if s.cfg.Protocol == v2.ProtocolHTTPS {
-			tlsConfig = s.serverTLSConfig()
+			tlsConfig = security.ServerTLSConfig(s.cfg.Identity)
 		}
 		serveListener := wrapServeListener(listener, s.cfg.Protocol, tlsConfig, maxHTTPConnections)
 
@@ -689,7 +689,7 @@ func (s *Service) registerDevice(ctx context.Context, target Address) (Device, e
 		if response.TLS == nil || len(response.TLS.PeerCertificates) == 0 {
 			return Device{}, fmt.Errorf("HTTPS register response carried no peer certificate")
 		}
-		fingerprint = fingerprintDER(response.TLS.PeerCertificates[0].Raw)
+		fingerprint = security.Fingerprint(response.TLS.PeerCertificates[0].Raw)
 	} else if fingerprint == "" {
 		return Device{}, fmt.Errorf("register response did not include a fingerprint")
 	}
@@ -751,11 +751,11 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "client certificate required", http.StatusUnauthorized)
 			return
 		}
-		if err := verifySelfSignedCertificate(r.TLS.PeerCertificates[0]); err != nil {
+		if err := security.VerifySelfSigned(r.TLS.PeerCertificates[0]); err != nil {
 			http.Error(w, "invalid client certificate", http.StatusUnauthorized)
 			return
 		}
-		certFingerprint = fingerprintDER(r.TLS.PeerCertificates[0].Raw)
+		certFingerprint = security.Fingerprint(r.TLS.PeerCertificates[0].Raw)
 	}
 
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -856,39 +856,8 @@ func wrapServeListener(listener net.Listener, protocol v2.Protocol, tlsConfig *t
 	return listener
 }
 
-// serverTLSConfig requires a client certificate without trusting a CA.
-// RequireAndVerifyClientCert would need a pool of trusted CAs in ClientCAs, and
-// LocalSend peers are self-signed; trust is established by comparing
-// fingerprints in the handler instead. Because ClientAuth is connection-level,
-// even GET /info requires a certificate over HTTPS.
-func (s *Service) serverTLSConfig() *tls.Config {
-	return &tls.Config{
-		Certificates: []tls.Certificate{s.cfg.Identity.Certificate()},
-		ClientAuth:   tls.RequireAnyClientCert,
-		MinVersion:   tls.VersionTLS12,
-		// RequireAnyClientCert intentionally skips CA verification, matching
-		// LocalSend's self-signed identity model. The handler checks the
-		// certificate's signature and validity before trusting its fingerprint.
-	}
-}
-
-func newRegisterClient(identity *Identity) *http.Client {
-	tlsConfig := &tls.Config{
-		Certificates: []tls.Certificate{identity.Certificate()},
-		MinVersion:   tls.VersionTLS12,
-		// Discovery has no pinned peer fingerprint yet: LocalSend peers use
-		// self-signed certificates. This accepts any currently valid
-		// certificate for the register exchange only and records its SHA-256
-		// fingerprint; file-transfer connections must pin that fingerprint.
-		// There is no global TLS verification switch in this program.
-		InsecureSkipVerify: true,
-		VerifyConnection: func(state tls.ConnectionState) error {
-			if len(state.PeerCertificates) == 0 {
-				return fmt.Errorf("peer did not present a certificate")
-			}
-			return verifySelfSignedCertificate(state.PeerCertificates[0])
-		},
-	}
+func newRegisterClient(identity *security.Identity) *http.Client {
+	tlsConfig := security.DiscoveryClientTLSConfig(identity)
 
 	transport := &http.Transport{
 		Proxy:                 nil,
@@ -915,18 +884,4 @@ func addrFromIP(ip net.IP) (netip.Addr, bool) {
 		return netip.Addr{}, false
 	}
 	return address.Unmap(), true
-}
-
-// verifySelfSignedCertificate checks only that the certificate is currently
-// valid and signed by itself. This is trust on first use: the identity is the
-// SHA-256 fingerprint, not a CA.
-func verifySelfSignedCertificate(certificate *x509.Certificate) error {
-	now := time.Now()
-	if now.Before(certificate.NotBefore) || now.After(certificate.NotAfter) {
-		return fmt.Errorf("certificate is not valid at %s", now.Format(time.RFC3339))
-	}
-	if err := certificate.CheckSignature(certificate.SignatureAlgorithm, certificate.RawTBSCertificate, certificate.Signature); err != nil {
-		return fmt.Errorf("certificate is not self-signed: %w", err)
-	}
-	return nil
 }

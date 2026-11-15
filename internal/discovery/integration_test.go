@@ -8,6 +8,7 @@ import (
 	"time"
 
 	v2 "localsend-go/internal/protocol/v2"
+	"localsend-go/internal/security"
 )
 
 func TestServicesDiscoverEachOtherOverMulticast(t *testing.T) {
@@ -91,9 +92,9 @@ func runDiscoveryPair(t *testing.T, firstProtocol, secondProtocol v2.Protocol) {
 	stopped = true
 }
 
-func integrationService(t *testing.T, alias string, protocol v2.Protocol, group netip.Addr, multicastPort uint16) (*Service, *Identity) {
+func integrationService(t *testing.T, alias string, protocol v2.Protocol, group netip.Addr, multicastPort uint16) (*Service, *security.Identity) {
 	t.Helper()
-	identity, err := GenerateIdentity()
+	identity, err := security.GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

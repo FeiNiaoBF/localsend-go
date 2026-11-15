@@ -15,11 +15,12 @@ import (
 	"time"
 
 	v2 "localsend-go/internal/protocol/v2"
+	"localsend-go/internal/security"
 )
 
 func testService(t *testing.T, protocol v2.Protocol) *Service {
 	t.Helper()
-	identity, err := GenerateIdentity()
+	identity, err := security.GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,13 +131,13 @@ func TestRegisterHandlerAcceptsHTTPSPeerOverHTTPTransport(t *testing.T) {
 
 func TestHTTPSRegisterHandlerAcceptsHTTPPeerProtocol(t *testing.T) {
 	service := testService(t, v2.ProtocolHTTPS)
-	peerIdentity, err := GenerateIdentity()
+	peerIdentity, err := security.GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	server := httptest.NewUnstartedServer(service.routes())
-	server.TLS = service.serverTLSConfig()
+	server.TLS = security.ServerTLSConfig(service.cfg.Identity)
 	server.StartTLS()
 	defer server.Close()
 
@@ -209,13 +210,13 @@ func TestRegisterHandlerIgnoresOwnFingerprint(t *testing.T) {
 
 func TestHTTPSRegisterHandlerUsesClientCertificateFingerprint(t *testing.T) {
 	service := testService(t, v2.ProtocolHTTPS)
-	peerIdentity, err := GenerateIdentity()
+	peerIdentity, err := security.GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	server := httptest.NewUnstartedServer(service.routes())
-	server.TLS = service.serverTLSConfig()
+	server.TLS = security.ServerTLSConfig(service.cfg.Identity)
 	server.StartTLS()
 	defer server.Close()
 
@@ -251,13 +252,13 @@ func TestHTTPSRegisterHandlerUsesClientCertificateFingerprint(t *testing.T) {
 
 func TestHTTPSRegisterHandlerIgnoresSpoofedFingerprint(t *testing.T) {
 	service := testService(t, v2.ProtocolHTTPS)
-	peerIdentity, err := GenerateIdentity()
+	peerIdentity, err := security.GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	server := httptest.NewUnstartedServer(service.routes())
-	server.TLS = service.serverTLSConfig()
+	server.TLS = security.ServerTLSConfig(service.cfg.Identity)
 	server.StartTLS()
 	defer server.Close()
 
@@ -359,7 +360,7 @@ func TestRegisterDeviceOverHTTPSPinsServerCertificate(t *testing.T) {
 	if !sawClientCertificate {
 		t.Error("register request did not present a client certificate")
 	}
-	expectedFingerprint := fingerprintDER(server.Certificate().Raw)
+	expectedFingerprint := security.Fingerprint(server.Certificate().Raw)
 	if device.Fingerprint != expectedFingerprint {
 		t.Errorf("fingerprint = %s, want server certificate fingerprint %s", device.Fingerprint, expectedFingerprint)
 	}

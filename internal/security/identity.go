@@ -1,4 +1,6 @@
-package discovery
+// Package security owns the LocalSend device identity and discovery TLS trust
+// policies.
+package security
 
 import (
 	"crypto/ecdsa"
@@ -121,7 +123,7 @@ func loadIdentity(certPath, keyPath string) (*Identity, error) {
 	}
 	return &Identity{
 		certificate: certificate,
-		fingerprint: fingerprintDER(certificate.Certificate[0]),
+		fingerprint: Fingerprint(certificate.Certificate[0]),
 	}, nil
 }
 
@@ -179,11 +181,13 @@ func identityFromDER(der []byte, key *ecdsa.PrivateKey) (*Identity, error) {
 			PrivateKey:  key,
 			Leaf:        leaf,
 		},
-		fingerprint: fingerprintDER(der),
+		fingerprint: Fingerprint(der),
 	}, nil
 }
 
-func fingerprintDER(der []byte) string {
+// Fingerprint returns the uppercase hex SHA-256 of a certificate in DER form,
+// matching the LocalSend HTTPS fingerprint format.
+func Fingerprint(der []byte) string {
 	sum := sha256.Sum256(der)
 	return strings.ToUpper(hex.EncodeToString(sum[:]))
 }

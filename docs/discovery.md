@@ -98,7 +98,8 @@ sequenceDiagram
 ```text
 cmd/cli/main.go                 发现 CLI：启动服务、打印设备事件
 internal/protocol/v2/           v2.2 wire 类型、严格 JSON 解析、字段校验
-internal/discovery/             组播 socket、注册客户端/服务端、身份、设备表、生命周期
+internal/security/              身份生成/加载、证书指纹、自签名校验、TLS 策略
+internal/discovery/             组播 socket、注册客户端/服务端、设备表、生命周期
 ```
 
 `golang.org/x/net/ipv4` 用于设置 `IP_MULTICAST_IF` 和按网卡加入组播。Go 标准库没有直接暴露按网卡发送组播的接口；`golang.org/x/sys/unix` 仅用于 Linux 的 `SO_REUSEPORT`。两者均为 BSD 许可。
@@ -161,7 +162,7 @@ go run ./cmd/cli -alias "Go Device 2" -port 53318 `
 已执行的检查：
 
 ```text
-go test ./... -count=1    # 41 passed
+go test ./... -count=1    # 45 passed
 go vet ./...              # clean
 ```
 

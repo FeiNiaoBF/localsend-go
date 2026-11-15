@@ -17,6 +17,7 @@ import (
 
 	"localsend-go/internal/discovery"
 	v2 "localsend-go/internal/protocol/v2"
+	"localsend-go/internal/security"
 )
 
 func main() {
@@ -85,7 +86,7 @@ func run() int {
 		return 1
 	}
 
-	identity, err := discovery.LoadOrCreateIdentity(*identityDir)
+	identity, err := security.LoadOrCreateIdentity(*identityDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "load identity: %v\n", err)
 		return 1

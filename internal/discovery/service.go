@@ -260,10 +260,11 @@ func (s *Service) Run(ctx context.Context) (runErr error) {
 		// Limit raw TCP accepts, then wrap with TLS: Serve must still receive
 		// *tls.Conn so net/http populates r.TLS. Wrapping the TLS listener with
 		// the limiter would hide that type and skip TLS handling.
-		serveListener := netutil.LimitListener(listener, maxHTTPConnections)
+		var tlsConfig *tls.Config
 		if s.cfg.Protocol == v2.ProtocolHTTPS {
-			serveListener = tls.NewListener(serveListener, s.serverTLSConfig())
+			tlsConfig = s.serverTLSConfig()
 		}
+		serveListener := wrapServeListener(listener, s.cfg.Protocol, tlsConfig, maxHTTPConnections)
 
 		// Serve runs one goroutine per connection, never returns nil, and closes
 		// the listener before returning. ErrServerClosed means Shutdown or Close
@@ -839,6 +840,20 @@ func writeJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+// wrapServeListener bounds simultaneous accepted TCP connections and, for
+// HTTPS, wraps the limited listener in TLS. The limiter must stay inside TLS:
+// http.Server recognizes TLS by the concrete *tls.Conn type, and an outer
+// wrapper would hide it, leaving r.TLS nil in handlers.
+//
+// limit must be positive. tlsConfig must be non-nil when protocol is HTTPS.
+func wrapServeListener(listener net.Listener, protocol v2.Protocol, tlsConfig *tls.Config, limit int) net.Listener {
+	listener = netutil.LimitListener(listener, limit)
+	if protocol == v2.ProtocolHTTPS {
+		listener = tls.NewListener(listener, tlsConfig)
+	}
+	return listener
 }
 
 // serverTLSConfig requires a client certificate without trusting a CA.

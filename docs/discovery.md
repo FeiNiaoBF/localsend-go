@@ -119,6 +119,7 @@ internal/discovery/             组播 socket、注册客户端/服务端、身�
 - HTTPS 模式下，证书 DER 的 SHA-256 大写十六进制即公告和注册请求中的指纹。
 - 注册服务端使用 `tls.RequireAnyClientCert`：要求客户端证书，但不建立 CA 信任链；服务端另行检查证书自签名和有效期，与 LocalSend 的自签名模型一致。
 - 收到的 `/register` 若通过 TLS，服务端用握手中的客户端证书计算指纹，并校验请求 JSON 中的指纹是否一致；不一致时记录警告并忽略该设备。
+- HTTP(S) 注册服务最多同时接受 `256` 个 TCP 连接，HTTP 与 HTTPS 行为一致。限流器位于原始 listener 外、TLS 内层；若把限流器套在 TLS 外层，`http.Server` 将看不到 `*tls.Conn`，`r.TLS` 为 nil，客户端证书与指纹校验路径会失效。
 - 发起的 `/register` 使用独立的 `http.Transport`，只在该传输上接受当前时间有效且自签名的对端证书（LocalSend 对端为自签名），并在响应后读取对端证书指纹。没有全局关闭证书校验；文件传输连接必须进一步固定该指纹（本阶段尚未实现传输）。
 - HTTP 模式没有证书，指纹由对端自报，可被伪造。HTTP 仅适用于明确接受无认证发现的环境。
 
@@ -160,7 +161,7 @@ go run ./cmd/cli -alias "Go Device 2" -port 53318 `
 已执行的检查：
 
 ```text
-go test ./... -count=1    # 37 passed
+go test ./... -count=1    # 41 passed
 go vet ./...              # clean
 ```
 

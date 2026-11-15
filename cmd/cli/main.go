@@ -24,6 +24,9 @@ func main() {
 }
 
 func run() int {
+	// run wires the CLI together: parse flags, validate at the type boundaries,
+	// load the identity, build the service, pump events to stdout, then block in
+	// Run until shutdown. It owns the exit code and nothing else.
 	defaultAlias, err := os.Hostname()
 	if err != nil || defaultAlias == "" {
 		defaultAlias = "localsend-go"
@@ -55,11 +58,19 @@ func run() int {
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 
+	// String to netip.Addr and uint16: the third boundary conversion. All three
+	// flags share one policy, a bad value exits before any socket is opened.
 	group, groupPort, err := parseMulticastAddress(*multicastAddress)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "invalid -multicast: %v\n", err)
 		return 1
 	}
+	// 53317 is only the default, not the only valid value: several instances on
+	// one host, port conflicts, and matching a configured LocalSend peer all
+	// need another port. flag.Int yields an int and Config.HTTPPort is a uint16,
+	// and Go's integer conversions truncate silently (-1 becomes 65535, 70000
+	// becomes 4464), so the range is checked here, where the type guarantee ends.
+	// The lower bound is < 0 rather than <= 0: zero means "let the OS choose".
 	if *port < 0 || *port > 65535 {
 		fmt.Fprintf(os.Stderr, "invalid -port: %d\n", *port)
 		return 1
@@ -68,6 +79,7 @@ func run() int {
 	if *https {
 		protocol = v2.ProtocolHTTPS
 	}
+	// String to enum; the only place this conversion can fail.
 	if !v2.DeviceType(*deviceType).Valid() {
 		fmt.Fprintf(os.Stderr, "invalid -device-type %q\n", *deviceType)
 		return 1
@@ -97,12 +109,15 @@ func run() int {
 		return 1
 	}
 
+	// Ctrl+C or SIGTERM cancels ctx. Run returns nil on that path, so an
+	// interrupt exits with status 0; only real failures produce status 1.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	if !*jsonOutput {
 		// -port 0 lets the OS choose, so *port is not the port that will be
 		// used. The authoritative value is logged by the service once bound.
+		// The banner is for humans, so -json mode leaves stdout to events.
 		portDescription := "auto"
 		if *port != 0 {
 			portDescription = strconv.Itoa(*port)
@@ -111,15 +126,28 @@ func run() int {
 			*alias, identity.Fingerprint(), protocol, portDescription, group, groupPort)
 	}
 
+	// Run and ranging over Events both block until shutdown, and a goroutine can
+	// only block in one place, so the consumer has to live here. Draining only
+	// after Run returns would let the 64-slot buffer fill up, at which point
+	// emit starts dropping updates.
 	printerDone := make(chan struct{})
 	go func() {
+		// Deferred so a panic in printEvent still signals the waiter. Close
+		// rather than send: closing never blocks, wakes any number of waiters,
+		// and does not require one to be present.
 		defer close(printerDone)
+		// range drains buffered events before observing the close, so nothing
+		// emitted before shutdown is lost.
 		for event := range service.Events() {
 			printEvent(event, *jsonOutput)
 		}
 	}()
 
+	// Run's deferred closeEvents closes the channel on every return path, so
+	// this receive cannot block forever.
 	runErr := service.Run(ctx)
+	// Wait for the final events to be printed; os.Exit would otherwise kill the
+	// printer with buffered events still pending.
 	<-printerDone
 	if runErr != nil {
 		fmt.Fprintf(os.Stderr, "discovery stopped: %v\n", runErr)

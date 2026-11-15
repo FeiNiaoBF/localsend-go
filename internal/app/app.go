@@ -1,5 +1,5 @@
-// Package app is the LocalSend composition root: it owns the register server,
-// discovery, identity loading, and process lifecycle.
+// Package app is the LocalSend composition root: it owns the HTTP server,
+// discovery, receive transfer, identity loading, and process lifecycle.
 package app
 
 import (
@@ -15,13 +15,14 @@ import (
 	"localsend-go/internal/httpserver"
 	v2 "localsend-go/internal/protocol/v2"
 	"localsend-go/internal/security"
+	"localsend-go/internal/transfer"
 )
 
+// Body deadlines are per handler: discovery bounds register bodies, and the
+// upload handler bounds idle time. A global ReadTimeout would cut long uploads.
 const (
 	maxHTTPConnections = 256
 	readHeaderTimeout  = 5 * time.Second
-	readTimeout        = 10 * time.Second
-	writeTimeout       = 10 * time.Second
 	idleTimeout        = 60 * time.Second
 	maxHeaderBytes     = 16 << 10
 )
@@ -40,19 +41,32 @@ type Config struct {
 	MulticastPort  uint16
 	IdentityDir    string
 
+	// ReceiveDir enables the upload API. Empty disables receiving. Files are
+	// published into this directory after size and checksum verification.
+	ReceiveDir string
+
+	// AcceptTransfers grants every prepare-upload request. When false, the
+	// upload API answers 403.
+	AcceptTransfers bool
+
 	RegisterTimeout  time.Duration
 	AnnounceInterval time.Duration
 	Logger           *slog.Logger
 }
 
-// Event is a discovery event. It is an alias so UI consumers can depend on app
-// without importing discovery for the event type.
-type Event = discovery.Event
+// Event and Device are aliases so consumers can use app without importing
+// discovery for the read model.
+type (
+	Event  = discovery.Event
+	Device = discovery.Device
+)
 
-// App owns the HTTP server, discovery service, and their coordinated lifecycle.
+// App owns the HTTP server, discovery, receive transfer, and their coordinated
+// lifecycle.
 type App struct {
 	server    *httpserver.Server
 	discovery *discovery.Service
+	transfer  *transfer.Service
 	mux       *http.ServeMux
 }
 
@@ -68,6 +82,9 @@ func New(cfg Config) (*App, error) {
 	}
 	if !cfg.Protocol.Valid() {
 		return nil, fmt.Errorf("invalid protocol %q", cfg.Protocol)
+	}
+	if cfg.AcceptTransfers && cfg.ReceiveDir == "" {
+		return nil, fmt.Errorf("accept transfers requires a receive directory")
 	}
 
 	identity, err := security.LoadOrCreateIdentity(cfg.IdentityDir)
@@ -85,8 +102,6 @@ func New(cfg Config) (*App, error) {
 		TLSConfig:         tlsConfig,
 		Limit:             maxHTTPConnections,
 		ReadHeaderTimeout: readHeaderTimeout,
-		ReadTimeout:       readTimeout,
-		WriteTimeout:      writeTimeout,
 		IdleTimeout:       idleTimeout,
 		MaxHeaderBytes:    maxHeaderBytes,
 		Logger:            cfg.Logger,
@@ -121,31 +136,63 @@ func New(cfg Config) (*App, error) {
 	mux := http.NewServeMux()
 	discoveryService.RegisterRoutes(mux)
 
+	var transferService *transfer.Service
+	if cfg.ReceiveDir != "" {
+		transferService, err = transfer.New(transfer.Config{
+			ReceiveDir: cfg.ReceiveDir,
+			Accept:     cfg.AcceptTransfers,
+			Logger:     cfg.Logger,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("configure transfer: %w", err)
+		}
+		transferService.RegisterRoutes(mux)
+	}
+
 	initialized = true
 	return &App{
 		server:    server,
 		discovery: discoveryService,
+		transfer:  transferService,
 		mux:       mux,
 	}, nil
 }
 
-// Run starts the HTTP server first, then discovery, and blocks until ctx is
-// cancelled or either component fails. Discovery is stopped first so its event
-// channel closes before the HTTP server shuts down.
+// Run starts the HTTP server, discovery, and receive transfer, and blocks until
+// ctx is cancelled or a component fails. Shutdown waits for discovery, then
+// transfer, then the HTTP server so incomplete files are cleaned before the
+// listener stops.
 func (a *App) Run(ctx context.Context) error {
-	discoveryCtx, stopDiscovery := context.WithCancel(context.Background())
-	serverCtx, stopServer := context.WithCancel(context.Background())
+	discoveryCtx, stopDiscovery := context.WithCancel(ctx)
+	serverCtx, stopServer := context.WithCancel(ctx)
+	var transferCtx context.Context
+	var stopTransfer context.CancelFunc
+	if a.transfer != nil {
+		transferCtx, stopTransfer = context.WithCancel(ctx)
+	}
+	defer func() {
+		if stopTransfer != nil {
+			stopTransfer()
+		}
+	}()
 	defer stopDiscovery()
 	defer stopServer()
 
 	serverErr := make(chan error, 1)
 	discoveryErr := make(chan error, 1)
+	var transferErr chan error
+	if a.transfer != nil {
+		transferErr = make(chan error, 1)
+	}
+
 	go func() { serverErr <- a.server.Serve(serverCtx, a.mux) }()
 	go func() { discoveryErr <- a.discovery.Run(discoveryCtx) }()
+	if a.transfer != nil {
+		go func() { transferErr <- a.transfer.Run(transferCtx) }()
+	}
 
 	var runErr error
-	serverDone := false
-	discoveryDone := false
+	serverDone, discoveryDone, transferDone := false, false, false
 	select {
 	case <-ctx.Done():
 	case err := <-serverErr:
@@ -158,6 +205,11 @@ func (a *App) Run(ctx context.Context) error {
 		if err != nil {
 			runErr = fmt.Errorf("discovery: %w", err)
 		}
+	case err := <-transferErr:
+		transferDone = true
+		if err != nil {
+			runErr = fmt.Errorf("transfer: %w", err)
+		}
 	}
 
 	stopDiscovery()
@@ -166,7 +218,14 @@ func (a *App) Run(ctx context.Context) error {
 			runErr = fmt.Errorf("discovery: %w", err)
 		}
 	}
-
+	if stopTransfer != nil {
+		stopTransfer()
+		if !transferDone {
+			if err := <-transferErr; err != nil && runErr == nil {
+				runErr = fmt.Errorf("transfer: %w", err)
+			}
+		}
+	}
 	stopServer()
 	if !serverDone {
 		if err := <-serverErr; err != nil && runErr == nil {
@@ -176,13 +235,22 @@ func (a *App) Run(ctx context.Context) error {
 	return runErr
 }
 
+// Close releases the listener and receive sessions when Run will not be called.
+// It must not be called while Run is active.
+func (a *App) Close() error {
+	if a.transfer != nil {
+		a.transfer.Close()
+	}
+	return a.server.Close()
+}
+
 // Events returns discovery events; the channel closes when Run returns.
 func (a *App) Events() <-chan Event {
 	return a.discovery.Events()
 }
 
 // Devices returns the current discovered devices.
-func (a *App) Devices() []discovery.Device {
+func (a *App) Devices() []Device {
 	return a.discovery.Devices()
 }
 

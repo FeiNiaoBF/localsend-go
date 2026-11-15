@@ -102,9 +102,10 @@ internal/security/              身份生成/加载、证书指纹、自签名�
 internal/httpserver/            TCP 监听、TLS 包装、连接限制、HTTP 生命周期
 internal/app/                   组合根：身份、端口、路由、启动与关停
 internal/discovery/             组播 socket、注册客户端/服务端、设备表、生命周期
+internal/transfer/              上传 API 接收端：会话、临时文件、校验、清理
 ```
 
-`app.New` 先加载身份并绑定端口，再把实际端口交给 discovery；`app.Run` 先启动 HTTP server，再启动组播，关停时先停 discovery、后 Shutdown server。discovery 只通过 `RegisterRoutes` 注册路由，不再打开 TCP listener。
+`app.New` 先加载身份并绑定端口，再把实际端口交给 discovery；`app.Run` 先启动 HTTP server，再启动组播和文件接收，关停时依次停 discovery、transfer、Shutdown server。discovery 只通过 `RegisterRoutes` 注册路由，不再打开 TCP listener。
 
 `golang.org/x/net/ipv4` 用于设置 `IP_MULTICAST_IF` 和按网卡加入组播。Go 标准库没有直接暴露按网卡发送组播的接口；`golang.org/x/sys/unix` 仅用于 Linux 的 `SO_REUSEPORT`。两者均为 BSD 许可。
 
@@ -166,13 +167,13 @@ go run ./cmd/cli -alias "Go Device 2" -port 53318 `
 已执行的检查：
 
 ```text
-go test ./... -count=1    # 49 passed
+go test ./... -count=1    # 86 passed
 go vet ./...              # clean
 ```
 
 其中包含两个服务实例在同一台 Windows 主机上分别通过 HTTP 和 HTTPS 完成组播公告、注册和去重的集成测试；以及手动运行两个 CLI 进程互相发现的冒烟测试。
 
-未执行：官方 LocalSend 1.18.2 互通、Linux 实机、跨 VLAN/VPN、防火墙启用场景、真实文件传输。
+未执行：官方 LocalSend 1.18.2 互通、Linux 实机、跨 VLAN/VPN、防火墙启用场景、官方客户端文件传输。文件接收的 Go 对 Go 验证见 [transfer.md](transfer.md)。
 
 ## 9. 实现决策
 

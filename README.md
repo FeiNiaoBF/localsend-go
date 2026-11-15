@@ -1,6 +1,6 @@
 # LocalSend Go
 
-用 Go 独立实现兼容 LocalSend 的局域网文件传输客户端，并在核心能力稳定后通过 MyGo 提供桌面体验。项目以协议兼容为目标，以可运行、可验证的小步交付推进；当前已实现设备发现 CLI，尚未实现文件传输与桌面 UI。LocalSend 名称仅用于说明兼容目标；本项目为独立项目，与 LocalSend 官方项目无隶属或背书关系。
+用 Go 独立实现兼容 LocalSend 的局域网文件传输客户端，并在核心能力稳定后通过 MyGo 提供桌面体验。项目以协议兼容为目标，以可运行、可验证的小步交付推进；当前已实现设备发现与文件接收 CLI，尚未实现文件发送与桌面 UI。LocalSend 名称仅用于说明兼容目标；本项目为独立项目，与 LocalSend 官方项目无隶属或背书关系。
 
 ## 项目目标
 
@@ -21,9 +21,16 @@
 - 自签名 TLS 身份生成/持久化；HTTPS 注册使用对端证书 SHA-256 作为指纹。
 - 可运行的发现 CLI，输出名称、地址、协议、版本、类型、模型和指纹。
 
-尚未实现：文件传输、上传/取消接口、传输阶段的 TLS 指纹固定、IPv6 组播、legacy 子网扫描、设备过期、MyGo 桌面 UI。详细流程、信任边界、限制和验证结果见 [设备发现实现说明](docs/discovery.md)。
+第二轮实现了文件接收（2026-11-15）：
 
-发现成功不等于文件传输可用：它只证明组播和注册请求在该网络路径上可达。
+- `POST /api/localsend/v2/prepare-upload` 协商会话与文件 Token。
+- `POST /api/localsend/v2/upload` 流式接收文件，校验大小与可选 SHA-256 后原子发布。
+- `POST /api/localsend/v2/cancel` 取消会话并清理未完成文件。
+- CLI 通过 `-receive-dir` 和 `-accept` 显式开启接收；默认拒绝。
+
+尚未实现：文件发送、PIN 授权、发送端的 TLS 指纹固定、IPv6 组播、legacy 子网扫描、设备过期、MyGo 桌面 UI。发现流程见 [设备发现实现说明](docs/discovery.md)，接收流程、限制和错误码见 [文件接收实现说明](docs/transfer.md)。
+
+发现成功不等于发送可用：它只证明组播和注册请求在该网络路径上可达；接收路径由单独的测试覆盖。
 
 ## 快速开始：设备发现
 
@@ -48,6 +55,15 @@ go run ./cmd/cli -alias "Go Device 2" -port 53318 `
 - `-multicast`：组播组和端口，默认 `224.0.0.167:53317`。
 
 本实现只启用 IPv4 组播，不执行 legacy 子网扫描。VLAN、AP isolation、VPN、防火墙或虚拟网卡都可能让组播失效；TTL 固定为 1。
+
+接收文件需要同时指定目录和显式接受开关：
+
+```powershell
+go run ./cmd/cli -alias "Go Device" `
+  -receive-dir "$env:USERPROFILE\Downloads\localsend" -accept
+```
+
+只给 `-receive-dir` 而不给 `-accept` 时，`prepare-upload` 返回 403；两者都不给时接收功能关闭。
 
 ## 开发路线
 
@@ -74,15 +90,28 @@ go run ./cmd/cli -alias "Go Device 2" -port 53318 `
 本轮已执行的检查：
 
 ```text
-go test ./... -count=1   # 49 passed
+go test ./... -count=1   # 86 passed
 go vet ./...             # clean
 ```
 
 验证环境为 Windows 11 x64、Go 1.27.3；包括同一主机两个实例分别通过 HTTP 和 HTTPS 互相发现的集成测试，以及两个 CLI 进程的冒烟测试。**尚未运行 LocalSend 1.18.2 官方客户端，也未在 Linux 实机验证。**
 
+## 第二轮：文件接收
+
+本轮实现的是 LocalSend v2.2 上传 API 的接收端，发送端仍待实现：
+
+- `prepare-upload` 接受或拒绝会话，返回 `sessionId` 和每个文件的随机 Token。
+- `upload` 按文件流式写入接收目录的临时文件；校验声明大小和可选 SHA-256 后，才 rename 为最终文件。
+- `cancel` 取消会话；失败、取消、过期和进程退出都会删除未完成的临时文件。
+- 会话绑定发送方 IP；HTTPS 下使用客户端证书指纹，HTTP 下使用自报指纹。
+- 单会话最多 4096 个文件、总量 1 TiB 的 sanity 上限；最多 64 个会话、8 个并发上传；空闲会话 10 分钟过期，上传空闲 30 秒断开。
+- 文件名必须是 base name，拒绝路径分隔符和控制字符；目标文件已存在时追加 ` (n)`，不覆盖。
+
+这只是 Go 对 Go 的验证；官方 LocalSend 1.18.2 互通仍未运行。PIN 授权、部分接受、断点续传和接收进度事件不在本轮范围。完整说明见 [docs/transfer.md](docs/transfer.md)。
+
 ## 文件传输与安全要求
 
-协议 MVP 应覆盖 `prepare-upload` 授权协商和 `upload` 二进制传输。实现时应满足：
+接收端已覆盖 `prepare-upload` 协商、`upload` 流式传输和 `cancel`；发送端仍待实现。两端都应满足：
 
 - 用 `io.Reader` / `io.Copy` 流式处理文件，并以 `context.Context` 支持取消和超时。
 - 使用不可预测的会话标识与文件 Token，并检查授权、有效期及请求对应关系。
@@ -122,7 +151,7 @@ internal/
   httpserver/           已实现：监听、TLS、限流、HTTP 生命周期
   app/                  已实现：组合根、启动与关停
   transport/            计划
-  transfer/             计划
+  transfer/             已实现：接收（prepare-upload / upload / cancel）
   platform/             计划
 ui/mygo/                计划
 tests/
@@ -130,6 +159,7 @@ tests/
   interoperability/     计划
 docs/
   discovery.md          已实现：发现流程与信任边界
+  transfer.md           已实现：接收流程、限制与错误码
   protocol.md           计划
   architecture.md       计划
   decisions/            计划

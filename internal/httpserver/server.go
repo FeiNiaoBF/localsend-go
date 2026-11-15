@@ -1,5 +1,5 @@
-// Package httpserver owns the LocalSend register server's TCP listener, TLS
-// wrapping, connection limit, and HTTP server lifecycle.
+// Package httpserver owns the LocalSend HTTP(S) server's TCP listener, TLS
+// wrapping, connection limit, and lifecycle.
 package httpserver
 
 import (
@@ -18,22 +18,25 @@ import (
 
 const shutdownTimeout = 5 * time.Second
 
-// Config controls the register server. TLSConfig is nil for plain HTTP.
+// Config controls the HTTP(S) server. TLSConfig is nil for plain HTTP.
 type Config struct {
 	Port      uint16
 	TLSConfig *tls.Config
 	Limit     int
 
 	ReadHeaderTimeout time.Duration
-	ReadTimeout       time.Duration
-	WriteTimeout      time.Duration
-	IdleTimeout       time.Duration
-	MaxHeaderBytes    int
+	// ReadTimeout and WriteTimeout cover the whole request and response. Leave
+	// them zero when handlers manage their own deadlines, as the upload handler
+	// does for long transfers.
+	ReadTimeout    time.Duration
+	WriteTimeout   time.Duration
+	IdleTimeout    time.Duration
+	MaxHeaderBytes int
 
 	Logger *slog.Logger
 }
 
-// Server is a bound register server. New binds the port; Serve starts serving.
+// Server is a bound HTTP(S) server. New binds the port; Serve starts serving.
 type Server struct {
 	listener net.Listener
 	port     uint16
@@ -144,6 +147,9 @@ func (s *Server) Close() error {
 	s.closeOnce.Do(func() {
 		err = s.listener.Close()
 	})
+	if errors.Is(err, net.ErrClosed) {
+		return nil
+	}
 	return err
 }
 

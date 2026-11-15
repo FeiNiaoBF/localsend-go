@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,6 +10,9 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -136,6 +140,114 @@ func runAppPair(t *testing.T, firstProtocol, secondProtocol v2.Protocol) {
 	if address, ok := secondSawFirst.PrimaryAddress(); !ok || address.Port != first.Port() || address.Protocol != firstProtocol {
 		t.Errorf("second saw address %#v, want port %d and protocol %s", address, first.Port(), firstProtocol)
 	}
+}
+
+func TestAppReceivesFile(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multicast integration test")
+	}
+	requireMulticastInterface(t)
+
+	receiveDir := t.TempDir()
+	application := newTestReceiveApp(t, receiveDir)
+	ctx, cancel := context.WithCancel(context.Background())
+	runErr := make(chan error, 1)
+	go func() { runErr <- application.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		waitAppStop(t, runErr)
+	})
+
+	base := fmt.Sprintf("http://127.0.0.1:%d", application.Port())
+	waitForHTTP(t, base+v2.InfoPath)
+
+	content := []byte("receive me")
+	files := map[string]v2.FileMetadata{
+		"file": {ID: "file", FileName: "received.txt", Size: uint64(len(content))},
+	}
+	prepare, err := json.Marshal(v2.PrepareUploadRequest{
+		Info: v2.DeviceInfo{
+			Alias:       "sender",
+			Version:     v2.Version,
+			DeviceType:  v2.DeviceHeadless,
+			Fingerprint: "sender-fingerprint",
+			Port:        53317,
+			Protocol:    v2.ProtocolHTTP,
+		},
+		Files: files,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.Post(base+v2.PrepareUploadPath, "application/json", bytes.NewReader(prepare))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("prepare status = %d", response.StatusCode)
+	}
+	var prepared v2.PrepareUploadResponse
+	if err := json.NewDecoder(response.Body).Decode(&prepared); err != nil {
+		t.Fatal(err)
+	}
+
+	query := url.Values{}
+	query.Set("sessionId", prepared.SessionID)
+	query.Set("fileId", "file")
+	query.Set("token", prepared.Files["file"])
+	upload, err := http.Post(base+v2.UploadPath+"?"+query.Encode(), "application/octet-stream", bytes.NewReader(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upload.Body.Close()
+	if upload.StatusCode != http.StatusOK {
+		t.Fatalf("upload status = %d", upload.StatusCode)
+	}
+
+	got, err := os.ReadFile(filepath.Join(receiveDir, "received.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, content) {
+		t.Fatalf("received content = %q, want %q", got, content)
+	}
+}
+
+func waitForHTTP(t *testing.T, target string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		response, err := http.Get(target)
+		if err == nil {
+			_ = response.Body.Close()
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("GET %s did not become reachable: %v", target, err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func newTestReceiveApp(t *testing.T, receiveDir string) *App {
+	t.Helper()
+	application, err := New(Config{
+		Alias:           "receiver",
+		DeviceType:      v2.DeviceHeadless,
+		Protocol:        v2.ProtocolHTTP,
+		Port:            0,
+		MulticastGroup:  testMulticastGroup,
+		MulticastPort:   freeUDPPort(t),
+		IdentityDir:     t.TempDir(),
+		ReceiveDir:      receiveDir,
+		AcceptTransfers: true,
+		Logger:          testLogger(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return application
 }
 
 func newTestApp(t *testing.T, alias string, protocol v2.Protocol, group netip.Addr, multicastPort uint16) *App {

@@ -40,16 +40,23 @@ func run() int {
 		alias            = flag.String("alias", defaultAlias, "display name announced to other devices")
 		deviceModel      = flag.String("device-model", "", "optional device model shown to other devices")
 		deviceType       = flag.String("device-type", "headless", "mobile | desktop | web | headless | server")
-		port             = flag.Int("port", v2.DefaultPort, "HTTP(S) register server port")
+		port             = flag.Int("port", v2.DefaultPort, "HTTP(S) server port")
 		multicastAddress = flag.String("multicast", v2.DefaultMulticastAddress, "IPv4 multicast group and port used for discovery")
 		https            = flag.Bool("https", true, "serve HTTPS and announce the https protocol")
 		identityDir      = flag.String("identity", defaultIdentityDir, "directory for cert.pem and key.pem")
 		registerTimeout  = flag.Duration("register-timeout", 2*time.Second, "timeout for each outgoing register request")
 		announceInterval = flag.Duration("announce-interval", 0, "repeat announcements at this interval; 0 announces once at startup")
+		receiveDir       = flag.String("receive-dir", "", "directory for received files; empty disables receiving")
+		acceptTransfers  = flag.Bool("accept", false, "accept incoming transfers without prompting; requires -receive-dir")
 		jsonOutput       = flag.Bool("json", false, "print one JSON object per device event")
 		debug            = flag.Bool("debug", false, "enable debug logging")
 	)
 	flag.Parse()
+
+	if *acceptTransfers && *receiveDir == "" {
+		fmt.Fprintln(os.Stderr, "-accept requires -receive-dir")
+		return 1
+	}
 
 	level := slog.LevelInfo
 	if *debug {
@@ -92,6 +99,8 @@ func run() int {
 		MulticastGroup:   group,
 		MulticastPort:    groupPort,
 		IdentityDir:      *identityDir,
+		ReceiveDir:       *receiveDir,
+		AcceptTransfers:  *acceptTransfers,
 		RegisterTimeout:  *registerTimeout,
 		AnnounceInterval: *announceInterval,
 		Logger:           logger,
@@ -109,8 +118,17 @@ func run() int {
 	if !*jsonOutput {
 		// The banner is for humans; app.Port is authoritative even when -port
 		// was zero. -json mode leaves stdout to events.
-		fmt.Printf("localsend-go discovery: alias=%q fingerprint=%s protocol=%s port=%d group=%s:%d\n",
-			*alias, application.Info().Fingerprint, protocol, application.Port(), group, groupPort)
+		receive := "disabled"
+		if *receiveDir != "" {
+			receive = *receiveDir
+			if *acceptTransfers {
+				receive += " (accept)"
+			} else {
+				receive += " (reject)"
+			}
+		}
+		fmt.Printf("localsend-go discovery: alias=%q fingerprint=%s protocol=%s port=%d group=%s:%d receive=%s\n",
+			*alias, application.Info().Fingerprint, protocol, application.Port(), group, groupPort, receive)
 	}
 
 	// Run and ranging over Events both block until shutdown, and a goroutine can
@@ -150,8 +168,8 @@ func printEvent(event app.Event, asJSON bool) {
 			kind = "discovered"
 		}
 		output := struct {
-			Event  string `json:"event"`
-			Device any    `json:"device"`
+			Event  string     `json:"event"`
+			Device app.Device `json:"device"`
 		}{Event: kind, Device: event.Device}
 		_ = json.NewEncoder(os.Stdout).Encode(output)
 		return

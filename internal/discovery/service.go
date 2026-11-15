@@ -242,9 +242,9 @@ func (s *Service) Run(ctx context.Context) (runErr error) {
 
 // Announce sends one multicast announcement immediately.
 //
-// It requires Run to have published the transport and the payloads, and returns
-// an error before that. It reads ordinary fields, so callers must not invoke it
-// concurrently with Run.
+// It returns an error until Run has published the multicast transport. The
+// payloads are immutable after New and mcast is atomic, so calls may overlap
+// Run; a call before publication fails instead of racing.
 func (s *Service) Announce() error {
 	transport := s.mcast.Load()
 	if transport == nil || len(s.announcementPayload) == 0 {
@@ -626,6 +626,11 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 // The fingerprint decision is the only place where an observed fact overrides a
 // claim: over TLS the certificate wins, over plain HTTP the JSON is all there is.
 func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
+	// The server has no global body deadline so long uploads can share the
+	// listener; register bodies are small, so bound this handler explicitly.
+	clearDeadline := setReadDeadline(w, 10*time.Second)
+	defer clearDeadline()
+
 	// The cap applies while reading, not after: Read itself fails. Exceeding it
 	// is 413; other read errors are 400.
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRegisterBodySize))
@@ -734,6 +739,15 @@ func (s *Service) registerResponse() v2.RegisterResponse {
 		Fingerprint: s.info.Fingerprint,
 		Download:    s.info.Download,
 	}
+}
+
+// setReadDeadline bounds one handler's body read and returns a function that
+// clears the deadline for connection reuse. The response recorder used by tests
+// does not support deadlines; the error is intentionally ignored.
+func setReadDeadline(w http.ResponseWriter, timeout time.Duration) func() {
+	controller := http.NewResponseController(w)
+	_ = controller.SetReadDeadline(time.Now().Add(timeout))
+	return func() { _ = controller.SetReadDeadline(time.Time{}) }
 }
 
 // writeJSON writes the status before the body: once encoding starts the status

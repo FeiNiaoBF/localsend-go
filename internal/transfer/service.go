@@ -1,0 +1,270 @@
+// Package transfer implements the LocalSend v2.2 upload API receive path.
+//
+// A session is negotiated by prepare-upload, then each file is streamed to a
+// temporary file, checked for size and optional SHA-256, and only then renamed
+// into the receive directory. Failed, cancelled, and expired sessions remove
+// their incomplete files.
+package transfer
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	v2 "localsend-go/internal/protocol/v2"
+)
+
+const (
+	defaultMaxFiles          = 4096
+	defaultMaxTotalBytes     = 1 << 40 // 1 TiB sanity bound for one session
+	defaultMaxSessions       = 64
+	defaultSessionTTL        = 10 * time.Minute
+	defaultUploadIdleTimeout = 30 * time.Second
+	maxPrepareBodySize       = 4 << 20
+	maxConcurrentUploads     = 8
+)
+
+var (
+	errClosed          = errors.New("transfer service is closed")
+	errSessionActive   = errors.New("sender already has an active session")
+	errTooManySessions = errors.New("too many active sessions")
+	errNotAccepting    = errors.New("transfer receive is disabled")
+)
+
+// Config controls the receive service. ReceiveDir is required; Accept decides
+// whether prepare-upload is granted or rejected with 403.
+type Config struct {
+	ReceiveDir        string
+	Accept            bool
+	MaxFiles          int
+	MaxTotalBytes     uint64
+	MaxSessions       int
+	SessionTTL        time.Duration
+	UploadIdleTimeout time.Duration
+	Logger            *slog.Logger
+}
+
+// Service owns receive sessions and their incomplete files.
+type Service struct {
+	cfg Config
+	log *slog.Logger
+	dir string
+
+	mu       sync.Mutex
+	sessions map[string]*session
+	bySender map[string]*session
+	closed   bool
+
+	uploadSem chan struct{}
+	publishMu sync.Mutex
+	done      chan struct{}
+	closeOnce sync.Once
+}
+
+// New validates the configuration and prepares the receive directory.
+func New(cfg Config) (*Service, error) {
+	if cfg.ReceiveDir == "" {
+		return nil, fmt.Errorf("receive directory must not be empty")
+	}
+	if cfg.MaxFiles <= 0 {
+		cfg.MaxFiles = defaultMaxFiles
+	}
+	if cfg.MaxTotalBytes == 0 {
+		cfg.MaxTotalBytes = defaultMaxTotalBytes
+	}
+	if cfg.MaxSessions <= 0 {
+		cfg.MaxSessions = defaultMaxSessions
+	}
+	if cfg.SessionTTL <= 0 {
+		cfg.SessionTTL = defaultSessionTTL
+	}
+	if cfg.UploadIdleTimeout <= 0 {
+		cfg.UploadIdleTimeout = defaultUploadIdleTimeout
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
+	}
+
+	dir, err := filepath.Abs(cfg.ReceiveDir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve receive directory: %w", err)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, fmt.Errorf("create receive directory: %w", err)
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return nil, fmt.Errorf("stat receive directory: %w", err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("receive path %s is not a directory", dir)
+	}
+
+	return &Service{
+		cfg:       cfg,
+		log:       cfg.Logger,
+		dir:       dir,
+		sessions:  make(map[string]*session),
+		bySender:  make(map[string]*session),
+		uploadSem: make(chan struct{}, maxConcurrentUploads),
+		done:      make(chan struct{}),
+	}, nil
+}
+
+// RegisterRoutes registers the upload API handlers on mux.
+func (s *Service) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST "+v2.PrepareUploadPath, s.handlePrepareUpload)
+	mux.HandleFunc("POST "+v2.UploadPath, s.handleUpload)
+	mux.HandleFunc("POST "+v2.CancelPath, s.handleCancel)
+}
+
+// Run expires idle sessions and closes the service when ctx is cancelled.
+func (s *Service) Run(ctx context.Context) error {
+	ticker := time.NewTicker(s.cleanupInterval())
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			s.Close()
+			return nil
+		case <-s.done:
+			return nil
+		case now := <-ticker.C:
+			s.expire(now)
+		}
+	}
+}
+
+// Close cancels every session and removes its incomplete files. It is safe to
+// call more than once.
+func (s *Service) Close() {
+	s.closeOnce.Do(func() {
+		s.mu.Lock()
+		s.closed = true
+		sessions := make([]*session, 0, len(s.sessions))
+		for _, sess := range s.sessions {
+			sessions = append(sessions, sess)
+		}
+		s.sessions = make(map[string]*session)
+		s.bySender = make(map[string]*session)
+		s.mu.Unlock()
+
+		close(s.done)
+		for _, sess := range sessions {
+			sess.cancelSession()
+			sess.cleanupTemps()
+		}
+	})
+}
+
+func (s *Service) cleanupInterval() time.Duration {
+	interval := s.cfg.SessionTTL / 4
+	if interval < time.Second {
+		return time.Second
+	}
+	if interval > time.Minute {
+		return time.Minute
+	}
+	return interval
+}
+
+func (s *Service) expire(now time.Time) {
+	var expired []*session
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	for id, sess := range s.sessions {
+		if !sess.expired(now, s.cfg.SessionTTL) {
+			continue
+		}
+		delete(s.sessions, id)
+		if s.bySender[sess.senderKey] == sess {
+			delete(s.bySender, sess.senderKey)
+		}
+		expired = append(expired, sess)
+	}
+	s.mu.Unlock()
+
+	for _, sess := range expired {
+		sess.cancelSession()
+		sess.cleanupTemps()
+		s.log.Debug("Transfer session expired", "session", sess.id)
+	}
+}
+
+func (s *Service) accepting() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.closed && s.cfg.Accept
+}
+
+func (s *Service) isClosed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closed
+}
+
+func (s *Service) session(id string) *session {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sessions[id]
+}
+
+func (s *Service) createSession(ip netip.Addr, senderKey, alias string, files map[string]v2.FileMetadata) (*session, error) {
+	sess, err := newSession(ip, senderKey, alias, files)
+	if err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		sess.cancel()
+		return nil, errClosed
+	}
+	if existing := s.bySender[senderKey]; existing != nil {
+		if !existing.isDone() {
+			sess.cancel()
+			return nil, errSessionActive
+		}
+		delete(s.bySender, senderKey)
+	}
+	if len(s.sessions) >= s.cfg.MaxSessions {
+		sess.cancel()
+		return nil, errTooManySessions
+	}
+	s.sessions[sess.id] = sess
+	s.bySender[senderKey] = sess
+	return sess, nil
+}
+
+func (s *Service) removeSession(id string) *session {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.sessions[id]
+	if sess == nil {
+		return nil
+	}
+	delete(s.sessions, id)
+	if s.bySender[sess.senderKey] == sess {
+		delete(s.bySender, sess.senderKey)
+	}
+	return sess
+}
+
+func (s *Service) removeSenderSession(sess *session) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.bySender[sess.senderKey] == sess {
+		delete(s.bySender, sess.senderKey)
+	}
+}

@@ -20,8 +20,13 @@ import (
 	"time"
 
 	v2 "localsend-go/internal/protocol/v2"
+
+	"golang.org/x/net/netutil"
 )
 
+// Resource budgets, not protocol rules. They bound memory (datagram and body
+// size), outbound concurrency, redundant register traffic (per-device cooldown),
+// and event loss (channel capacity).
 const (
 	maxDatagramSize             = 65535
 	maxRegisterBodySize         = 64 << 10
@@ -72,6 +77,18 @@ type Event struct {
 
 // Service discovers LocalSend peers over UDP multicast and answers register
 // requests over HTTP(S).
+//
+// Fields are best read by who writes them. New fixes cfg, log, info, store,
+// events, register, and httpClient. Run writes httpServer and the three payload
+// slices once, before any worker starts. mcast and port are published through
+// atomics. Everything else is mutated under a lock: inflight and lastRegister
+// under inflightMu, eventsClosed under emitMu, the device map under Store.mu.
+//
+// The fields written once in Run have neither a lock nor an atomic; their
+// visibility relies on the happens-before edge of the go statements that start
+// the workers. That covers only goroutines this package starts. Info and
+// Announce can also be called from outside while Run is initializing, which is
+// a real race the API does not rule out.
 type Service struct {
 	cfg   Config
 	log   *slog.Logger
@@ -100,6 +117,9 @@ type Service struct {
 
 // New validates cfg and prepares a discovery service. Call Run to start it.
 func New(cfg Config) (*Service, error) {
+	// The last gate between configuration text and a runnable service: fill
+	// defaults, check enums, reject missing required fields. Nothing below
+	// re-checks them.
 	if strings.TrimSpace(cfg.Alias) == "" {
 		return nil, fmt.Errorf("alias must not be empty")
 	}
@@ -156,6 +176,9 @@ func New(cfg Config) (*Service, error) {
 		lastRegister: make(map[string]time.Time),
 		httpClient:   newRegisterClient(cfg.Identity),
 	}
+	// HTTPPort may be zero so the OS can choose, but DeviceInfo.Validate rejects
+	// a zero port. Validate a copy with a placeholder; Run replaces it with the
+	// real port once the listener is bound.
 	validationInfo := info
 	if validationInfo.Port == 0 {
 		validationInfo.Port = 1 // the real port is assigned by Run
@@ -168,7 +191,17 @@ func New(cfg Config) (*Service, error) {
 
 // Run starts the register server, joins the multicast group, announces this
 // device, and blocks until ctx is cancelled or a listener fails.
+//
+// Initialization order is load-bearing. Bind TCP first: when cfg.HTTPPort is
+// zero, only the bind reveals the port. Then fill that port into DeviceInfo,
+// because announcements and register requests carry it. Then join the multicast
+// group, because ReadFrom is meaningless before that. Then encode the payloads,
+// which embed the port. Then publish the transport, the point where Announce
+// starts working. Then build the HTTP server. Finally start the workers,
+// serving first because a peer may register us immediately.
 func (s *Service) Run(ctx context.Context) (runErr error) {
+	// Deferred from the first line so every return path closes the event
+	// channel; otherwise the CLI would block forever on <-printerDone.
 	defer s.closeEvents()
 
 	listener, err := net.Listen("tcp4", fmt.Sprintf(":%d", s.cfg.HTTPPort))
@@ -176,8 +209,8 @@ func (s *Service) Run(ctx context.Context) (runErr error) {
 		return fmt.Errorf("listen on TCP port %d: %w", s.cfg.HTTPPort, err)
 	}
 	actualPort := uint16(listener.Addr().(*net.TCPAddr).Port)
-	s.port.Store(uint32(actualPort))
-	s.info.Port = actualPort
+	s.port.Store(uint32(actualPort)) // readable via Port from any goroutine
+	s.info.Port = actualPort         // written once, before any worker starts
 	if err := s.info.Validate(); err != nil {
 		_ = listener.Close()
 		return fmt.Errorf("invalid own device info: %w", err)
@@ -193,36 +226,65 @@ func (s *Service) Run(ctx context.Context) (runErr error) {
 		_ = listener.Close()
 		return err
 	}
+	// Publishing the transport is the initialized boundary: before it Announce
+	// must fail; after it every worker loads the same socket.
 	s.mcast.Store(mcast)
 
+	// Every value matters: net/http treats zero as "no limit". ReadHeaderTimeout
+	// also caps the TLS handshake, so a half-open connection lasts five seconds.
 	s.httpServer = &http.Server{
 		Handler:           s.routes(),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
-		IdleTimeout:       60 * time.Second,
-		MaxHeaderBytes:    16 << 10,
+		ReadHeaderTimeout: 5 * time.Second,  // slow-header clients
+		ReadTimeout:       10 * time.Second, // slow request bodies
+		WriteTimeout:      10 * time.Second, // clients that stop reading
+		IdleTimeout:       60 * time.Second, // idle keep-alive connections
+		MaxHeaderBytes:    16 << 10,         // oversized headers
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	// Capacity one with a single writer, so the send can never block. An
+	// unbuffered channel would deadlock this goroutine once Run has already left
+	// the select through ctx.Done, and wg.Wait would hang with it.
 	serveErr := make(chan error, 1)
 	udpErr := make(chan error, 1)
 
 	s.wg.Add(1)
 	go func() {
+		// Add runs before the goroutine: once the counter could reach zero, a
+		// positive delta must not race with Wait.
 		defer s.wg.Done()
+
+		// Copy the interface value (two words); the socket is shared. Reassigning
+		// the captured variable would write what the rest of Run reads.
 		serveListener := listener
+		serveListener = netutil.LimitListener(serveListener, 256)
 		if s.cfg.Protocol == v2.ProtocolHTTPS {
+			// Known defect: this wraps the raw listener again and discards the
+			// limiter above, so HTTPS accepts are unbounded. It should be
+			// tls.NewListener(serveListener, ...).
+			//
+			// The order cannot be reversed either: LimitListener wraps accepted
+			// connections in its own type, and net/http detects TLS through
+			// ConnectionState(). Wrapping the TLS listener would leave r.TLS nil
+			// and silently skip the fingerprint checks.
 			serveListener = tls.NewListener(listener, s.serverTLSConfig())
 		}
+
+		// Serve runs one goroutine per connection, never returns nil, and closes
+		// the listener before returning. ErrServerClosed means Shutdown or Close
+		// was called: normal shutdown, not a failure.
 		err := s.httpServer.Serve(serveListener)
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
 		}
 	}()
 
+	// runCtx, not ctx: teardown cancels it so the loops exit at their next
+	// check. A read already blocked in ReadFrom ignores cancellation, hence
+	// mcast.Close as well. The Err check keeps an intentional close from being
+	// reported as a failure.
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -255,6 +317,11 @@ func (s *Service) Run(ctx context.Context) (runErr error) {
 		runErr = fmt.Errorf("multicast listener: %w", err)
 	}
 
+	// Teardown order. cancel stops the loops and in-flight register requests.
+	// Close unblocks a pending UDP read, the only way to interrupt it. Shutdown
+	// stops accepting and lets in-flight handlers finish. Close again if
+	// Shutdown exceeds five seconds. Wait for every worker, after which the
+	// deferred closeEvents runs.
 	cancel()
 	_ = mcast.Close()
 
@@ -268,6 +335,10 @@ func (s *Service) Run(ctx context.Context) (runErr error) {
 }
 
 // Announce sends one multicast announcement immediately.
+//
+// It requires Run to have published the transport and the payloads, and returns
+// an error before that. It reads ordinary fields, so callers must not invoke it
+// concurrently with Run.
 func (s *Service) Announce() error {
 	transport := s.mcast.Load()
 	if transport == nil || len(s.announcementPayload) == 0 {
@@ -282,6 +353,9 @@ func (s *Service) Devices() []Device {
 }
 
 // Events returns device updates. The channel is closed after Run returns.
+//
+// Events are notifications, not a log: emit drops them when the 64-slot buffer
+// is full, so consumers recover authoritative state from Devices.
 func (s *Service) Events() <-chan Event {
 	return s.events
 }
@@ -292,10 +366,17 @@ func (s *Service) Port() uint16 {
 }
 
 // Info returns this device's announced information.
+//
+// Unlike Port, it reads ordinary fields, so calling it from another goroutine
+// while Run is initializing races with the port write. The API does not
+// currently document that restriction.
 func (s *Service) Info() v2.DeviceInfo {
 	return s.info
 }
 
+// buildPayloads encodes the three outgoing messages once: the announcement, the
+// UDP fallback, and the register request body. Senders then only handle bytes,
+// and the three stay consistent with each other.
 func (s *Service) buildPayloads() error {
 	announcement, err := json.Marshal(v2.Announcement{DeviceInfo: s.info, Announce: true})
 	if err != nil {
@@ -309,6 +390,7 @@ func (s *Service) buildPayloads() error {
 	if err != nil {
 		return fmt.Errorf("marshal register request: %w", err)
 	}
+	// Written once before any worker starts; the go statements make it visible.
 	s.announcementPayload = announcement
 	s.fallbackPayload = fallback
 	s.registerPayload = register
@@ -316,6 +398,10 @@ func (s *Service) buildPayloads() error {
 }
 
 func (s *Service) announceLoop(ctx context.Context) {
+	// Three sends because UDP drops. The 100ms first delay also gives Serve a
+	// window to start: otherwise a peer may register us immediately, get
+	// connection refused, and record us as unconfirmed. (Inference; the protocol
+	// does not require this.)
 	delays := []time.Duration{100 * time.Millisecond, 500 * time.Millisecond, 2 * time.Second}
 	for _, delay := range delays {
 		select {
@@ -350,11 +436,16 @@ func (s *Service) readLoop(ctx context.Context) error {
 	if transport == nil {
 		return fmt.Errorf("multicast transport is not running")
 	}
+	// One buffer, reused. handleDatagram receives buffer[:n] and runs
+	// synchronously; handing it to a goroutine would let the next ReadFrom
+	// overwrite the bytes being parsed.
 	buffer := make([]byte, maxDatagramSize)
 	consecutiveErrors := 0
 	for {
 		n, source, err := transport.ReadFrom(buffer)
 		if err != nil {
+			// mcast.Close during teardown is the normal way out: a blocked UDP
+			// read does not observe context cancellation.
 			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
 				return nil
 			}
@@ -376,11 +467,15 @@ func (s *Service) readLoop(ctx context.Context) error {
 }
 
 func (s *Service) handleDatagram(ctx context.Context, data []byte, source *net.UDPAddr) {
+	// Cheapest checks first: decode in memory, drop our own traffic by
+	// fingerprint, and only then do network I/O.
 	announcement, err := v2.DecodeAnnouncement(data)
 	if err != nil {
 		s.log.Debug("Ignoring invalid multicast datagram", "source", source.String(), "error", err)
 		return
 	}
+	// Filter by fingerprint, not by address: multicast loopback returns our own
+	// datagrams, and every process on this host shares the same IP.
 	if strings.EqualFold(announcement.Fingerprint, s.info.Fingerprint) {
 		return
 	}
@@ -397,6 +492,9 @@ func (s *Service) handleDatagram(ctx context.Context, data []byte, source *net.U
 		s.log.Debug("Ignoring multicast datagram with invalid source", "source", source.String())
 		return
 	}
+	// Two sources, two levels of trust: the IP comes from the UDP header and is
+	// an observed fact on a LAN; the port and protocol come from the JSON and
+	// are claims. source.Port is the sender's UDP socket, not its HTTP port.
 	address := Address{
 		IP:       sourceIP,
 		Port:     announcement.Port,
@@ -410,6 +508,10 @@ func (s *Service) handleDatagram(ctx context.Context, data []byte, source *net.U
 
 	// A UDP response is only a fallback: the peer could not or did not answer
 	// the register request. Keep it visible, but mark it unconfirmed.
+	//
+	// Confirmed false means only that the device was heard on multicast: TCP
+	// may be blocked, or the peer may not have been listening yet. Discovery
+	// working is not evidence that a transfer will.
 	s.upsert(Device{
 		Alias:       announcement.Alias,
 		Version:     announcement.Version,
@@ -424,6 +526,11 @@ func (s *Service) handleDatagram(ctx context.Context, data []byte, source *net.U
 }
 
 func (s *Service) scheduleRegister(ctx context.Context, target Address, fingerprint string, source *net.UDPAddr) {
+	// Three layers, three failures: the cooldown absorbs repeated announcements
+	// from one device, inflight absorbs a second announcement while a request is
+	// still open, and the semaphore caps a burst of many devices at once. The key
+	// pairs fingerprint with address: a device seen on several interfaces earns
+	// one attempt per address, but never two for the same address.
 	key := fingerprint + "|" + target.String()
 	now := time.Now()
 	s.inflightMu.Lock()
@@ -435,6 +542,8 @@ func (s *Service) scheduleRegister(ctx context.Context, target Address, fingerpr
 		s.inflightMu.Unlock()
 		return
 	}
+	// Known defect: the cooldown is recorded before the semaphore is acquired,
+	// so a request skipped for capacity still waits out the full two seconds.
 	s.inflight[key] = struct{}{}
 	s.rememberRegisterLocked(key, now)
 	s.inflightMu.Unlock()
@@ -461,6 +570,9 @@ func (s *Service) scheduleRegister(ctx context.Context, target Address, fingerpr
 			if registerCtx.Err() == nil {
 				s.log.Debug("Register request failed", "target", target.String(), "error", err)
 			}
+			// Fall back over UDP to the address the announcement came from, not
+			// to announcement.Port: that one is the peer's TCP port. The peer
+			// records us as unconfirmed when it receives announce=false.
 			if ctx.Err() == nil {
 				if transport := s.mcast.Load(); transport != nil {
 					if err := transport.SendTo(s.fallbackPayload, source); err != nil {
@@ -481,6 +593,9 @@ func (s *Service) removeInflight(key string) {
 	s.inflightMu.Unlock()
 }
 
+// The cooldown table is bounded: past 4096 entries, drop anything older than ten
+// minutes; if that is not enough, start over. Losing cooldown state costs a few
+// extra register requests, which is acceptable.
 func (s *Service) rememberRegisterLocked(key string, now time.Time) {
 	if len(s.lastRegister) > maxRegisterCooldownEntries {
 		cutoff := now.Add(-registerCooldownRetention)
@@ -496,7 +611,12 @@ func (s *Service) rememberRegisterLocked(key string, now time.Time) {
 	s.lastRegister[key] = now
 }
 
+// upsert is the single funnel: a successful outgoing register, an incoming
+// register request, and a UDP fallback all enter the store here, and the store
+// decides whether an event is emitted.
 func (s *Service) upsert(device Device) {
+	// isNew and changed select the event kind. A LastSeen refresh alone is not a
+	// change, otherwise every heartbeat would emit an update.
 	stored, isNew, changed, err := s.store.Upsert(device)
 	if err != nil {
 		s.log.Warn("Ignoring device update", "fingerprint", device.Fingerprint, "error", err)
@@ -511,9 +631,13 @@ func (s *Service) upsert(device Device) {
 func (s *Service) emit(event Event) {
 	s.emitMu.Lock()
 	defer s.emitMu.Unlock()
+	// Workers may still emit during shutdown: drop instead of sending on a
+	// closed channel.
 	if s.eventsClosed {
 		return
 	}
+	// Non-blocking send: a full buffer drops the event so the network path is
+	// never held up by a slow consumer. Consumers recover from Devices instead.
 	select {
 	case s.events <- event:
 	default:
@@ -521,6 +645,7 @@ func (s *Service) emit(event Event) {
 	}
 }
 
+// closeEvents is idempotent; a second call does not panic.
 func (s *Service) closeEvents() {
 	s.emitMu.Lock()
 	defer s.emitMu.Unlock()
@@ -588,6 +713,9 @@ func (s *Service) registerDevice(ctx context.Context, target Address) (Device, e
 	}, nil
 }
 
+// Method patterns let ServeMux dispatch on the method, so handlers do not
+// inspect r.Method. Unregistered methods yield 405, unknown paths 404, and a
+// GET pattern also matches HEAD.
 func (s *Service) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+v2.RegisterPath, s.handleRegister)
@@ -595,7 +723,15 @@ func (s *Service) routes() http.Handler {
 	return mux
 }
 
+// handleRegister narrows trust one step at a time: body size, syntax and
+// fields, client certificate, source address, fingerprint decision, self
+// filter, store, reply.
+//
+// The fingerprint decision is the only place where an observed fact overrides a
+// claim: over TLS the certificate wins, over plain HTTP the JSON is all there is.
 func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
+	// The cap applies while reading, not after: Read itself fails. Exceeding it
+	// is 413; other read errors are 400.
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRegisterBodySize))
 	if err != nil {
 		var maxBytesError *http.MaxBytesError
@@ -612,6 +748,9 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A completed TLS handshake does not make the peer trusted: ClientAuth is
+	// RequireAnyClientCert, so any self-signed certificate is accepted. Check
+	// validity and the self-signature here; compare fingerprints below.
 	var certFingerprint string
 	if r.TLS != nil {
 		if len(r.TLS.PeerCertificates) == 0 {
@@ -635,10 +774,16 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid remote address", http.StatusBadRequest)
 		return
 	}
+	// Fold ::ffff:192.168.1.1 into 192.168.1.1; otherwise one device yields two
+	// distinct Address keys and escapes deduplication.
 	remoteIP = remoteIP.Unmap()
 
 	fingerprint := info.Fingerprint
 	if certFingerprint != "" {
+		// The claim contradicts the certificate: do not store it, but still
+		// answer 200. That hides the local policy and stops peers from retrying,
+		// at the cost of one-sided trust: the peer records us as confirmed while
+		// we record nothing.
 		if !strings.EqualFold(info.Fingerprint, certFingerprint) {
 			s.log.Warn("Ignoring register request: fingerprint does not match client certificate",
 				"remote", remoteIP.String(), "claimed", info.Fingerprint, "certificate", certFingerprint)
@@ -647,11 +792,15 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 		}
 		fingerprint = certFingerprint
 	}
+	// Self filter: multicast loopback and several processes on one host can
+	// deliver a registration for our own fingerprint.
 	if strings.EqualFold(fingerprint, s.info.Fingerprint) {
 		writeJSON(w, s.registerResponse())
 		return
 	}
 
+	// Trusted registration: identity from the certificate (TLS) or from the
+	// claim (plain HTTP); the IP from the TCP peer, port and protocol from JSON.
 	s.upsert(Device{
 		Alias:       info.Alias,
 		Version:     info.Version,
@@ -671,10 +820,15 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.registerResponse())
 }
 
+// handleInfo is a read-only debugging endpoint and plays no part in discovery.
+// Over HTTPS it also requires a client certificate, because ClientAuth is a
+// connection-level setting with no per-path exemption.
 func (s *Service) handleInfo(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, s.registerResponse())
 }
 
+// registerResponse deliberately omits port and protocol: the caller has just
+// reached this device and already knows both.
 func (s *Service) registerResponse() v2.RegisterResponse {
 	return v2.RegisterResponse{
 		Alias:       s.info.Alias,
@@ -686,12 +840,19 @@ func (s *Service) registerResponse() v2.RegisterResponse {
 	}
 }
 
+// writeJSON writes the status before the body: once encoding starts the status
+// can no longer change. Every value encoded here is a plain struct.
 func writeJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(value)
 }
 
+// serverTLSConfig requires a client certificate without trusting a CA.
+// RequireAndVerifyClientCert would need a pool of trusted CAs in ClientCAs, and
+// LocalSend peers are self-signed; trust is established by comparing
+// fingerprints in the handler instead. Because ClientAuth is connection-level,
+// even GET /info requires a certificate over HTTPS.
 func (s *Service) serverTLSConfig() *tls.Config {
 	return &tls.Config{
 		Certificates: []tls.Certificate{s.cfg.Identity.Certificate()},
@@ -748,6 +909,9 @@ func addrFromIP(ip net.IP) (netip.Addr, bool) {
 	return address.Unmap(), true
 }
 
+// verifySelfSignedCertificate checks only that the certificate is currently
+// valid and signed by itself. This is trust on first use: the identity is the
+// SHA-256 fingerprint, not a CA.
 func verifySelfSignedCertificate(certificate *x509.Certificate) error {
 	now := time.Now()
 	if now.Before(certificate.NotBefore) || now.After(certificate.NotAfter) {

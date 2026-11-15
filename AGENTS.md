@@ -13,6 +13,7 @@ The repository may not yet contain an implementation. Do not describe roadmap it
 - Add structure when a delivered feature needs it. Avoid speculative frameworks, service decomposition, complex dependency injection, and broad abstractions without a concrete use.
 - Keep changes focused and update README or relevant protocol/architecture documentation when behavior, commands, supported platforms, protocol assumptions, or limitations change.
 - Follow idiomatic Go and the existing repository conventions. Prefer the standard library where it is sufficient; explain new dependencies through their concrete need.
+- Write comments to the standard of a maintained project: explain intent, invariants, protocol or security constraints, trade-offs, and non-obvious reasons that the code cannot express. Do not restate what the code already makes obvious; a comment that merely repeats the implementation is not acceptable. Keep comments accurate when behavior changes.
 
 ## Protocol and security
 

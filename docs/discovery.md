@@ -1,8 +1,9 @@
 # 设备发现实现说明
 
 **实现日期：** 2026-11-11  
-**协议依据：** LocalSend Protocol v2.2（文档修订版；wire `version` 使用 `"2.2"`，与 LocalSend 1.18.x 一致）  
-**范围：** IPv4 UDP 组播发现、HTTP(S) `/register` 双向注册、设备去重与输出。不包含文件传输。
+**协议依据：** [LocalSend Protocol v2.2](protocol.md)（文档修订版；wire `version` 使用 `"2.2"`，与 LocalSend 1.18.x 一致）  
+**范围：** IPv4 UDP 组播发现、HTTP(S) `/register` 双向注册、设备去重与输出。不包含文件传输。  
+**相关：** [架构说明](architecture.md) · [验证记录](verification.md)
 
 ## 1. 结论
 
@@ -77,39 +78,13 @@ sequenceDiagram
 }
 ```
 
-注册响应**不包含** `port` 和 `protocol`：
+注册响应**不包含** `port` 和 `protocol`；原因和完整字段约束见[协议契约](protocol.md) §3。UDP 回退消息则把 `announce` 设为 `false`，其余字段与公告相同。
 
-```json
-{
-  "alias": "Peer",
-  "version": "2.2",
-  "deviceType": "desktop",
-  "fingerprint": "PEER...",
-  "download": false
-}
-```
+注册请求体里的 `protocol` 描述**发送方自己的 HTTP 服务**，不是发送该请求时使用的传输协议；两者可以不同。接收方不能要求它与本次连接协议一致，而应把 `protocol` 记录为对端地址的协议。
 
-原因：调用方已经知道它注册的目标 IP/端口/协议；响应只补充设备身份和展示字段。UDP 回退消息则把 `announce` 设为 `false`，其余字段与公告相同。
+补充图（本地打开）：[发现调用关系](call-graph.html)、[注册双向时序](sequence-register.html)。
 
-注册请求体里的 `protocol` 描述**发送方自己的 HTTP 服务**，不是发送该请求时使用的传输协议；两者可以不同（例如对端服务是 HTTPS，但用 HTTP 注册到本机）。接收方不能要求它与本次连接协议一致，而应把 `protocol` 记录为对端地址的协议。
-
-## 4. 实现结构
-
-```text
-cmd/cli/main.go                 发现 CLI：启动服务、打印设备事件
-internal/protocol/v2/           v2.2 wire 类型、严格 JSON 解析、字段校验
-internal/security/              身份生成/加载、证书指纹、自签名校验、TLS 策略
-internal/httpserver/            TCP 监听、TLS 包装、连接限制、HTTP 生命周期
-internal/app/                   组合根：身份、端口、路由、启动与关停
-internal/discovery/             组播 socket、注册客户端/服务端、设备表、生命周期
-internal/transfer/              上传 API 接收端：会话、临时文件、校验、清理
-```
-
-`app.New` 先加载身份并绑定端口，再把实际端口交给 discovery；`app.Run` 先启动 HTTP server，再启动组播和文件接收，关停时依次停 discovery、transfer、Shutdown server。discovery 只通过 `RegisterRoutes` 注册路由，不再打开 TCP listener。
-
-`golang.org/x/net/ipv4` 用于设置 `IP_MULTICAST_IF` 和按网卡加入组播。Go 标准库没有直接暴露按网卡发送组播的接口；`golang.org/x/sys/unix` 仅用于 Linux 的 `SO_REUSEPORT`。两者均为 BSD 许可。
-
-## 5. 设备去重与地址
+## 4. 设备去重与地址
 
 - 主键是 `fingerprint`。同一设备通过多个网卡、IPv4 与回环地址被发现时合并为一条记录。
 - 地址按“非回环优先、IP、端口、协议”稳定排序，最多保留 8 个。
@@ -119,28 +94,32 @@ internal/transfer/              上传 API 接收端：会话、临时文件、�
 - 设备表最多 1024 条，满时淘汰最久未见的记录。
 - 同一指纹的注册请求有 2 秒冷却，避免公告重传和多网卡重复触发注册风暴。
 
-## 6. HTTPS 与信任边界
+模块划分和启动顺序见[架构说明](architecture.md)。
+
+## 5. HTTPS 与信任边界
 
 - 启动时生成或加载 ECDSA P-256 自签名证书，默认保存在 `os.UserConfigDir()/localsend-go/`。
 - HTTPS 模式下，证书 DER 的 SHA-256 大写十六进制即公告和注册请求中的指纹。
 - 注册服务端使用 `tls.RequireAnyClientCert`：要求客户端证书，但不建立 CA 信任链；服务端另行检查证书自签名和有效期，与 LocalSend 的自签名模型一致。
-- 收到的 `/register` 若通过 TLS，服务端用握手中的客户端证书计算指纹，并校验请求 JSON 中的指纹是否一致；不一致时记录警告并忽略该设备。
+- 收到的 `/register` 若通过 TLS，服务端用握手中的客户端证书计算指纹，并校验请求 JSON 中的指纹是否一致；不一致时记录警告并忽略该设备，但仍返回 `200`。
 - HTTP(S) 注册服务最多同时接受 `256` 个 TCP 连接，HTTP 与 HTTPS 行为一致。限流器位于原始 listener 外、TLS 内层；若把限流器套在 TLS 外层，`http.Server` 将看不到 `*tls.Conn`，`r.TLS` 为 nil，客户端证书与指纹校验路径会失效。
-- 发起的 `/register` 使用独立的 `http.Transport`，只在该传输上接受当前时间有效且自签名的对端证书（LocalSend 对端为自签名），并在响应后读取对端证书指纹。没有全局关闭证书校验；文件传输连接必须进一步固定该指纹（本阶段尚未实现传输）。
+- 发起的 `/register` 使用独立的 `http.Transport`，只在该传输上接受当前时间有效且自签名的对端证书（LocalSend 对端为自签名），并在响应后读取对端证书指纹。没有全局关闭证书校验；文件传输连接在发送端使用 `security.PinnedClientTLSConfig` 固定该指纹。
 - HTTP 模式没有证书，指纹由对端自报，可被伪造。HTTP 仅适用于明确接受无认证发现的环境。
 
-## 7. 明确限制
+信任取舍见[决策 0001](decisions/0001-tls-trust-boundaries.md)。
+
+## 6. 明确限制
 
 - **仅 IPv4 组播。** LocalSend 当前还有 IPv6 组播扩展（`ff12::fd3a:e420`），本实现未加入。
 - **未实现 legacy 子网扫描。** 组播失败时不会逐个探测本地网段，避免未经用户预期的全网扫描。
 - **组播不保证可达。** VLAN、AP isolation、VPN、Windows 防火墙和虚拟网卡都可能阻止组播或注册 TCP。TTL=1 限制了跨路由。
 - **未实现设备过期。** 设备在进程生命周期内保留；没有定期清理或离线检测。
 - **网络变化后需重启。** 进程启动后不会监听接口/地址变化；切换 Wi-Fi、VPN 或休眠恢复后应重新启动发现服务。
-- **未验证官方客户端互通。** 本轮只运行了 Go 与 Go 的真实 UDP/TCP/TLS 互通；未运行 LocalSend 1.18.2。
+- **未验证官方客户端互通。** 只运行了 Go 与 Go 的真实 UDP/TCP/TLS 互通；未运行 LocalSend 1.18.2。
 - **未验证 Linux。** 当前实测环境为 Windows 11 x64；Linux 的 `SO_REUSEPORT` 路径已实现但未运行。
 - **同机多实例必须使用不同身份目录。** 否则它们共享同一 fingerprint，会被对方当作自身消息忽略。
 
-## 8. 运行与验证
+## 7. 运行与验证
 
 启动默认 HTTPS 发现：
 
@@ -164,18 +143,11 @@ go run ./cmd/cli -alias "Go Device 2" -port 53318 `
 - `-announce-interval`：非零时周期性重发公告；默认只在启动时发送。
 - `-identity`：证书目录。同机多实例必须不同。
 
-已执行的检查：
+测试覆盖和当前结果见[验证记录](verification.md)。其中包含同一台 Windows 主机上两个实例通过 HTTP、HTTPS 和混合协议完成组播公告、注册和去重的集成测试。
 
-```text
-go test ./... -count=1    # 86 passed
-go vet ./...              # clean
-```
+未执行：官方 LocalSend 1.18.2 互通、Linux 实机、跨 VLAN/VPN、防火墙启用场景、官方客户端文件传输。
 
-其中包含两个服务实例在同一台 Windows 主机上分别通过 HTTP 和 HTTPS 完成组播公告、注册和去重的集成测试；以及手动运行两个 CLI 进程互相发现的冒烟测试。
-
-未执行：官方 LocalSend 1.18.2 互通、Linux 实机、跨 VLAN/VPN、防火墙启用场景、官方客户端文件传输。文件接收的 Go 对 Go 验证见 [transfer.md](transfer.md)。
-
-## 9. 实现决策
+## 8. 实现决策
 
 - wire `version` 发送 `"2.2"`，因为锁定的 LocalSend 1.18.x 使用该值；协议文档示例中的 `"2.0"` 仅作旧版参考。
 - 注册响应不返回 `port` / `protocol`；调用方以它实际注册的目标地址为准。

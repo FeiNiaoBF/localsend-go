@@ -1,48 +1,128 @@
 # AGENTS.md
 
-## Purpose and project state
+Instructions for coding agents working in this repository. Humans should start at [README.md](README.md). Keep this file focused on repository-specific facts that the code and generic Go knowledge do not make obvious.
 
-This repository is an early-stage Go implementation intended to interoperate with LocalSend and later provide a desktop UI through MyGo. The current protocol target is LocalSend v2.2. Treat that as a versioned target to verify against the official specification and client before relying on endpoint details.
+## Project state
 
-The repository may not yet contain an implementation. Do not describe roadmap items as existing behavior, and do not invent working commands, test results, or compatibility claims.
+- Go module `localsend-go`, Go 1.27.3, CLI in `cmd/cli`.
+- Implements LocalSend v2.2 device discovery, file receive, and file send. The MyGo desktop UI is planned; no UI code exists yet.
+- Target official client: LocalSend 1.18.2. Real interoperability has not been run.
+- Verified on Windows 11 x64. Linux and macOS have only been cross-compiled, not run.
+- Current status and limits: [README.md](README.md). Exact checks and unverified items: [docs/verification.md](docs/verification.md).
 
-## Working principles
+Do not describe roadmap items as existing behavior. Do not invent commands, test results, endpoint behavior, or compatibility claims.
 
-- Preserve protocol compatibility as the primary requirement. Use the pinned v2.2 specification and record any deliberate deviation.
-- Keep the Go core independent of MyGo. UI code should call application-level operations and subscribe to state/events; protocol packages must not depend on UI code.
-- Add structure when a delivered feature needs it. Avoid speculative frameworks, service decomposition, complex dependency injection, and broad abstractions without a concrete use.
-- Keep changes focused and update README or relevant protocol/architecture documentation when behavior, commands, supported platforms, protocol assumptions, or limitations change.
-- Follow idiomatic Go and the existing repository conventions. Prefer the standard library where it is sufficient; explain new dependencies through their concrete need.
-- Write comments to the standard of a maintained project: explain intent, invariants, protocol or security constraints, trade-offs, and non-obvious reasons that the code cannot express. Do not restate what the code already makes obvious; a comment that merely repeats the implementation is not acceptable. Keep comments accurate when behavior changes.
+## Source of truth
 
-## Protocol and security
+| Topic | Authoritative document |
+| --- | --- |
+| Project entry, status, quick start | [README.md](README.md) |
+| Wire contract, status codes, deviations | [docs/protocol.md](docs/protocol.md) |
+| Module boundaries, lifecycle, trust boundaries | [docs/architecture.md](docs/architecture.md) |
+| Discovery behavior and limits | [docs/discovery.md](docs/discovery.md) |
+| Receive behavior, limits, cleanup | [docs/transfer.md](docs/transfer.md) |
+| Send behavior and trust | [docs/send.md](docs/send.md) |
+| Commands, environments, results, gaps | [docs/verification.md](docs/verification.md) |
+| Design decisions and trade-offs | [docs/decisions/](docs/decisions/README.md) |
+| Historical protocol/license assessment | [docs/项目前期检查说明.md](docs/项目前期检查说明.md) |
 
-- Keep v2 protocol types and serialization constraints in the protocol layer. Validate incoming data at boundaries.
-- Use `context.Context` for cancellation and bounded operations. Stream file data with `io.Reader` / `io.Copy` rather than loading whole files into memory.
-- Never disable TLS certificate verification globally. Implement an explicit, reviewable peer identity and trust flow for self-signed certificates.
-- Treat session IDs and file tokens as untrusted protocol inputs. Validate authorization, lifetime, association, file size, and request limits.
-- Sanitize file names and resolve destination paths safely. Prevent path traversal and resource exhaustion.
-- Receive into a temporary file, verify expected size and applicable integrity checks, then publish the completed file. Remove incomplete output on rejection, failure, or cancellation.
-- Make transfer-state transitions explicit. Failed, cancelled, and rejected transfers are terminal. The core owns state; UI code sends commands and observes events.
+Link to these documents; do not copy their full tables or limits into new files.
+
+## Commands
+
+Run from the repository root.
+
+```powershell
+go test ./... -count=1
+go vet ./...
+go build ./...
+GOOS=linux go build ./...
+GOOS=darwin go build ./...
+```
+
+Focused iteration:
+
+```powershell
+go test ./internal/transfer -count=1
+go test ./internal/transfer -run TestName -count=1
+go run ./cmd/cli -h
+go run ./cmd/cli send -h
+```
+
+- Before finishing a behavior change, run the focused test, then `go test ./... -count=1`, `go vet ./...`, and `go build ./...`.
+- Cross-build Linux and macOS when changing platform-specific code or public CLI flags; cross-build success is not runtime verification.
+- Do not claim a command was run unless it was. Do not duplicate test counts outside `docs/verification.md`.
+- Real network and official-client interoperability tests need an isolated LAN and the pinned client; do not run or claim them without explicit instruction.
+
+## Go style
+
+- Run `gofmt`; exported packages, types, functions, and constants have doc comments.
+- Wrap errors with `%w` and keep context. Do not log an error and continue on a boundary failure.
+- Use `log/slog` for logging; do not add a logging dependency.
+- Prefer table-driven tests for protocol validation and state transitions. Keep tests deterministic and isolated; use `t.Helper` in helpers.
+- Do not panic on untrusted input; return an error and let the caller map it to a protocol response.
+
+## Architecture rules
+
+- `internal/app` is the composition root. It owns the HTTP listener, discovery service, receive service, identity, routes, and shutdown order.
+- Dependency direction is one-way: `cmd/cli → internal/app → discovery/transfer/httpserver → protocol/security`. `internal/protocol/v2` and `internal/security` must not import feature packages or UI code.
+- `internal/discovery` owns multicast, registration, and the device store. `internal/transfer` owns receive sessions and the send path. `internal/httpserver` owns listening, TLS wrapping, and connection limits.
+- The future UI must call application-level commands and subscribe to state/events through `internal/app`; it must not import protocol or transfer internals.
+- Prefer the standard library. The only external dependencies are `golang.org/x/net/ipv4` for multicast interface control and `golang.org/x/sys/unix` for Linux `SO_REUSEPORT`; explain any new dependency by its concrete need.
+- Add structure when a delivered feature needs it. Avoid speculative abstractions, service decomposition, dependency injection frameworks, and event buses.
+
+## Protocol and security invariants
+
+- Treat LocalSend v2.2 as the pinned target. Record deliberate deviations in `docs/protocol.md`.
+- Keep v2 wire types and serialization constraints in `internal/protocol/v2`; validate untrusted input at the boundary.
+- Use `context.Context` for cancellation and bounded operations. Stream files with `io.Reader` / `io.Copy`; do not load whole files into memory.
+- Never disable TLS certificate verification globally. Discovery uses scoped TOFU; the sender pins the peer certificate SHA-256 for transfers. HTTP mode has no identity and must stay explicitly marked as unauthenticated.
+- Treat session IDs, file tokens, file names, sizes, and checksums as untrusted. Check authorization, lifetime, association, and resource limits.
+- Receive into a temporary file inside the receive directory, verify size and optional SHA-256, then publish with `rename`. Remove incomplete output on rejection, failure, cancellation, or expiry.
+- Failed, cancelled, and rejected transfers are terminal. The core owns state; UI code sends commands and observes events.
+- Receive is disabled by default. Do not change the `-receive-dir` / `-accept` authorization model without an explicit request.
 
 ## Discovery
 
-- Keep UDP announcement, listening, registration, and peer registry responsibilities understandable and independently verifiable.
-- Account for multiple network interfaces, VPNs, multicast behavior, and host firewalls. Do not treat discovery as proof that a TCP connection is reachable.
-- Validate protocol constants and payloads against the selected official version rather than relying solely on copied examples.
+- Keep UDP announcement, listening, registration, and device-store responsibilities independently understandable and testable.
+- Account for multiple interfaces, VPNs, multicast behavior, and host firewalls. Discovery success does not prove that TCP upload or download is reachable.
+- Validate protocol constants and payloads against the selected official specification, not copied examples or assumptions.
+- Do not add legacy subnet scanning or IPv6 multicast implicitly; both are documented gaps and need an explicit decision.
 
-## Verification
+## Verification and definition of done
 
-- Add focused tests for deterministic protocol parsing, validation, state transitions, cancellation, and cleanup when implementing those behaviors.
-- Separate automated unit/integration checks from real interoperability tests with official LocalSend clients. Mock success is not proof of compatibility.
-- Report exactly which commands and environments were used. State when Windows/Linux behavior or official-client interoperability has not been exercised.
-- Cover rejection, cancellation, invalid tokens, bad integrity values, empty files, and large files across the MVP verification plan. Failed receives must not appear as complete files.
-- Do not add unrelated tooling or claim broader verification than was performed.
+- Add focused tests for deterministic protocol parsing, validation, state transitions, cancellation, cleanup, and error paths.
+- Keep automated unit/integration checks separate from official-client interoperability tests. Mock or Go-to-Go success is not compatibility proof.
+- Cover rejection, cancellation, invalid tokens, bad checksums, empty files, large files, and failed-receive cleanup when changing those paths.
+- A behavior change is done when the focused test and the full checks pass, and the affected documentation is updated.
+- A documentation-only change is done when relative links resolve, commands are accurate, and no implementation claims were added.
+- Report the exact commands and environment used, plus behavior that was not exercised. Do not add unrelated tooling or broaden verification claims.
 
-## Licensing and documentation
+## Documentation rules
 
-- Preserve this project's Apache-2.0 copyright/license notices. Do not copy LocalSend source code or substantial protocol-document text into this repository without checking and preserving the applicable license and attribution. The LocalSend application is Apache-2.0, but the separate protocol repository has no license file visible; prefer independent implementations and link to its specification. Check every added dependency and asset under its own license before distribution.
-- Keep README useful as the project entry point for purpose, current status, supported behavior, and next steps.
-- Record protocol sources, the selected official client version, and meaningful implementation decisions in documentation as those are established.
-- Distinguish confirmed facts, implementation behavior, and proposed design. Mark unresolved platform or MyGo capabilities for verification.
-- Before finishing a change, review the complete diff and ensure no user content or unrelated files were overwritten.
+- `README.md` is the project entry point: purpose, status, quick start, safety boundary, and documentation map. Move detailed protocol, architecture, and verification content to `docs/`.
+- Maintain one authoritative location per fact. Feature behavior belongs in the feature document; wire contract in `protocol.md`; system relationships in `architecture.md`; commands/results in `verification.md`; decisions with alternatives in `docs/decisions/`.
+- If behavior, commands, supported platforms, protocol assumptions, or limitations change, update the feature document and the README summary. If the change introduces a decision with real alternatives, add an ADR. If verification changes, update `verification.md` only for checks actually run.
+- Do not maintain a second test-count block, endpoint table, or limits list in another document.
+- Keep the 2026-11-11 assessment historical. It is a dated investigation, not current status; link to it rather than rewriting its conclusions.
+- Write documentation in Chinese, keeping identifiers, commands, protocol names, and filenames in English. Use relative links and update the README documentation map when adding or removing documents.
+- Do not leave links to untracked diagrams; if `docs/call-graph.html` or `docs/sequence-register.html` changes, include the files with the documentation change or remove the links.
+- Do not create FAQ, troubleshooting, changelog, contributing, or governance files without a concrete reader need.
+
+## Git workflow
+
+- Keep commits scoped. Stage only files changed for the task; do not include unrelated user work.
+- Use commit subjects in the existing form `type(scope): summary`, for example `fix(discovery): ...` or `docs: ...`.
+- Review the complete diff before finishing; do not revert or rewrite changes you did not make.
+
+## Licensing
+
+- Preserve the project's Apache-2.0 notices in `LICENSE` and `COPYRIGHT`.
+- Do not copy LocalSend source code or substantial protocol-document text into this repository without checking the applicable license and attribution. Prefer an independent implementation and link to the official specification.
+- Check every added dependency and asset under its own license before distribution.
+
+## Boundaries
+
+- **Always:** keep changes focused; preserve unrelated user changes; validate at protocol boundaries; update the affected documentation; review the complete diff before finishing.
+- **Ask first:** adding a dependency; changing TLS trust, receive authorization, protocol behavior, or public CLI flags; deleting or renaming documents; adding generated assets or new tooling.
+- **Never:** globally disable TLS verification; publish an unverified receive file; claim official-client interoperability without running it; commit secrets or credentials; rewrite historical records to look like current behavior; overwrite user content or unrelated files.

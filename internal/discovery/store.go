@@ -47,6 +47,11 @@ type Device struct {
 	// and discovery alone never proves that file transfer will succeed.
 	Confirmed bool `json:"confirmed"`
 
+	// FingerprintVerified is true when Fingerprint came from a TLS certificate
+	// during register. An HTTP register can carry a self-reported fingerprint,
+	// so Confirmed alone is not sufficient to pin an HTTPS target.
+	FingerprintVerified bool `json:"fingerprintVerified"`
+
 	Addresses []Address `json:"addresses"`
 	LastSeen  time.Time `json:"lastSeen"`
 }
@@ -104,6 +109,7 @@ func (s *Store) Upsert(d Device) (stored Device, isNew bool, changed bool, err e
 	merged := mergeAddresses(d.Addresses, existing.Addresses)
 	if found {
 		d.Confirmed = d.Confirmed || existing.Confirmed
+		d.FingerprintVerified = d.FingerprintVerified || existing.FingerprintVerified
 	}
 	changed = !found ||
 		existing.Alias != d.Alias ||
@@ -112,6 +118,7 @@ func (s *Store) Upsert(d Device) (stored Device, isNew bool, changed bool, err e
 		existing.DeviceType != d.DeviceType ||
 		existing.Download != d.Download ||
 		existing.Confirmed != d.Confirmed ||
+		existing.FingerprintVerified != d.FingerprintVerified ||
 		!sameAddressSet(existing.Addresses, merged)
 	if found && !changed {
 		// Keep the stable address order instead of reordering equal sets.

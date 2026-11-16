@@ -57,8 +57,22 @@ type Config struct {
 // Event and Device are aliases so consumers can use app without importing
 // discovery for the read model.
 type (
-	Event  = discovery.Event
-	Device = discovery.Device
+	Event      = discovery.Event
+	Device     = discovery.Device
+	Target     = transfer.Target
+	Address    = transfer.Address
+	SendEvent  = transfer.SendEvent
+	SendResult = transfer.SendResult
+	SendState  = transfer.SendState
+)
+
+const (
+	SendPreparing = transfer.SendPreparing
+	SendUploading = transfer.SendUploading
+	SendFileDone  = transfer.SendFileDone
+	SendCompleted = transfer.SendCompleted
+	SendCancelled = transfer.SendCancelled
+	SendFailed    = transfer.SendFailed
 )
 
 // App owns the HTTP server, discovery, receive transfer, and their coordinated
@@ -67,6 +81,8 @@ type App struct {
 	server    *httpserver.Server
 	discovery *discovery.Service
 	transfer  *transfer.Service
+	identity  *security.Identity
+	log       *slog.Logger
 	mux       *http.ServeMux
 }
 
@@ -154,6 +170,8 @@ func New(cfg Config) (*App, error) {
 		server:    server,
 		discovery: discoveryService,
 		transfer:  transferService,
+		identity:  identity,
+		log:       cfg.Logger,
 		mux:       mux,
 	}, nil
 }
@@ -242,6 +260,16 @@ func (a *App) Close() error {
 		a.transfer.Close()
 	}
 	return a.server.Close()
+}
+
+// Send uploads paths to a resolved target. Events are delivered synchronously
+// from the goroutine calling Send.
+func (a *App) Send(ctx context.Context, target Target, paths []string, onEvent func(SendEvent)) (SendResult, error) {
+	sender, err := transfer.NewSender(a.identity, a.Info(), a.log)
+	if err != nil {
+		return SendResult{}, err
+	}
+	return sender.Send(ctx, target, paths, onEvent)
 }
 
 // Events returns discovery events; the channel closes when Run returns.

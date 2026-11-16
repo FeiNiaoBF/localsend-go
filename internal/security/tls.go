@@ -4,10 +4,11 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"strings"
 	"time"
 )
 
-// ServerTLSConfig returns the TLS policy for the LocalSend register server.
+// ServerTLSConfig returns the TLS policy for the LocalSend HTTP(S) server.
 //
 // It requires a client certificate but does not build a CA chain: LocalSend
 // peers use self-signed certificates. This function only enforces certificate
@@ -40,6 +41,34 @@ func DiscoveryClientTLSConfig(identity *Identity) *tls.Config {
 				return fmt.Errorf("peer did not present a certificate")
 			}
 			return VerifySelfSigned(state.PeerCertificates[0])
+		},
+	}
+}
+
+// PinnedClientTLSConfig returns the client policy for a transfer with a known
+// peer certificate fingerprint. It presents identity as the client certificate
+// and rejects any peer certificate whose SHA-256 differs; it never falls back to
+// trust-on-first-use.
+func PinnedClientTLSConfig(identity *Identity, fingerprint string) *tls.Config {
+	expected := strings.ToUpper(strings.TrimSpace(fingerprint))
+	return &tls.Config{
+		Certificates: []tls.Certificate{identity.Certificate()},
+		MinVersion:   tls.VersionTLS12,
+		// CA verification is replaced by the explicit fingerprint check below.
+		InsecureSkipVerify: true,
+		VerifyConnection: func(state tls.ConnectionState) error {
+			if len(state.PeerCertificates) == 0 {
+				return fmt.Errorf("peer did not present a certificate")
+			}
+			certificate := state.PeerCertificates[0]
+			if err := VerifySelfSigned(certificate); err != nil {
+				return err
+			}
+			actual := Fingerprint(certificate.Raw)
+			if actual != expected {
+				return fmt.Errorf("peer certificate fingerprint mismatch: expected %s, got %s", expected, actual)
+			}
+			return nil
 		},
 	}
 }

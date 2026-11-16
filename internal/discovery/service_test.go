@@ -130,6 +130,9 @@ func TestRegisterHandlerAcceptsHTTPSPeerOverHTTPTransport(t *testing.T) {
 	if address, ok := devices[0].PrimaryAddress(); !ok || address.Protocol != v2.ProtocolHTTPS {
 		t.Errorf("address = %#v, want peer protocol https", address)
 	}
+	if devices[0].FingerprintVerified {
+		t.Fatal("HTTP register claimed a verified fingerprint")
+	}
 }
 
 func TestHTTPSRegisterHandlerAcceptsHTTPPeerProtocol(t *testing.T) {
@@ -171,6 +174,9 @@ func TestHTTPSRegisterHandlerAcceptsHTTPPeerProtocol(t *testing.T) {
 	}
 	if devices[0].Fingerprint != peerIdentity.Fingerprint() {
 		t.Errorf("fingerprint = %s, want certificate fingerprint %s", devices[0].Fingerprint, peerIdentity.Fingerprint())
+	}
+	if !devices[0].FingerprintVerified {
+		t.Fatal("HTTPS register did not mark the fingerprint as verified")
 	}
 	if address, ok := devices[0].PrimaryAddress(); !ok || address.Protocol != v2.ProtocolHTTP {
 		t.Errorf("address = %#v, want peer protocol http", address)
@@ -250,6 +256,9 @@ func TestHTTPSRegisterHandlerUsesClientCertificateFingerprint(t *testing.T) {
 	}
 	if devices[0].Fingerprint != peerIdentity.Fingerprint() {
 		t.Errorf("fingerprint = %s, want certificate fingerprint %s", devices[0].Fingerprint, peerIdentity.Fingerprint())
+	}
+	if !devices[0].FingerprintVerified {
+		t.Fatal("HTTPS register did not mark the fingerprint as verified")
 	}
 }
 
@@ -367,6 +376,9 @@ func TestRegisterDeviceOverHTTPSPinsServerCertificate(t *testing.T) {
 	if device.Fingerprint != expectedFingerprint {
 		t.Errorf("fingerprint = %s, want server certificate fingerprint %s", device.Fingerprint, expectedFingerprint)
 	}
+	if !device.FingerprintVerified {
+		t.Fatal("HTTPS register response did not mark the fingerprint as verified")
+	}
 	if device.Alias != peer.Alias || !device.Download || !device.Confirmed {
 		t.Errorf("unexpected device: %#v", device)
 	}
@@ -396,5 +408,8 @@ func TestRegisterDeviceOverHTTPUsesResponseFingerprint(t *testing.T) {
 	}
 	if device.Fingerprint != peer.Fingerprint {
 		t.Errorf("fingerprint = %s, want %s", device.Fingerprint, peer.Fingerprint)
+	}
+	if device.FingerprintVerified {
+		t.Fatal("HTTP register response marked the fingerprint as TLS-verified")
 	}
 }

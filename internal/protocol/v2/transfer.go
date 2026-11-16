@@ -84,6 +84,34 @@ func (r PrepareUploadRequest) Validate() error {
 	return nil
 }
 
+// Validate checks the session and token mapping returned by prepare-upload.
+func (r PrepareUploadResponse) Validate() error {
+	if r.SessionID == "" {
+		return fmt.Errorf("sessionId must not be empty")
+	}
+	for fileID, token := range r.Files {
+		if fileID == "" {
+			return fmt.Errorf("file id must not be empty")
+		}
+		if token == "" {
+			return fmt.Errorf("file %q: token must not be empty", fileID)
+		}
+	}
+	return nil
+}
+
+// DecodePrepareUploadResponse parses and validates a prepare-upload response.
+func DecodePrepareUploadResponse(data []byte) (PrepareUploadResponse, error) {
+	var response PrepareUploadResponse
+	if err := json.Unmarshal(data, &response); err != nil {
+		return PrepareUploadResponse{}, fmt.Errorf("decode prepare-upload response: %w", err)
+	}
+	if err := response.Validate(); err != nil {
+		return PrepareUploadResponse{}, fmt.Errorf("validate prepare-upload response: %w", err)
+	}
+	return response, nil
+}
+
 // Validate checks one file's metadata. FileName must be a base name: receivers
 // treat it as untrusted input and resolve it inside their own directory.
 func (f FileMetadata) Validate() error {

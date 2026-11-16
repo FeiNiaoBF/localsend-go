@@ -140,6 +140,14 @@ func runAppPair(t *testing.T, firstProtocol, secondProtocol v2.Protocol) {
 	if address, ok := secondSawFirst.PrimaryAddress(); !ok || address.Port != first.Port() || address.Protocol != firstProtocol {
 		t.Errorf("second saw address %#v, want port %d and protocol %s", address, first.Port(), firstProtocol)
 	}
+
+	target, err := first.ResolveTarget(context.Background(), "beta", "", time.Second)
+	if err != nil {
+		t.Fatalf("ResolveTarget(beta): %v", err)
+	}
+	if target.Addresses[0].Port != second.Port() {
+		t.Errorf("resolved target address = %#v, want port %d", target.Addresses[0], second.Port())
+	}
 }
 
 func TestAppReceivesFile(t *testing.T) {
@@ -232,10 +240,15 @@ func waitForHTTP(t *testing.T, target string) {
 
 func newTestReceiveApp(t *testing.T, receiveDir string) *App {
 	t.Helper()
+	return newTestReceiveAppProtocol(t, receiveDir, v2.ProtocolHTTP)
+}
+
+func newTestReceiveAppProtocol(t *testing.T, receiveDir string, protocol v2.Protocol) *App {
+	t.Helper()
 	application, err := New(Config{
 		Alias:           "receiver",
 		DeviceType:      v2.DeviceHeadless,
-		Protocol:        v2.ProtocolHTTP,
+		Protocol:        protocol,
 		Port:            0,
 		MulticastGroup:  testMulticastGroup,
 		MulticastPort:   freeUDPPort(t),

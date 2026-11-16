@@ -599,15 +599,16 @@ func (s *Service) registerDevice(ctx context.Context, target Address) (Device, e
 	}
 
 	return Device{
-		Alias:       info.Alias,
-		Version:     info.Version,
-		DeviceModel: info.DeviceModel,
-		DeviceType:  info.DeviceType,
-		Fingerprint: fingerprint,
-		Download:    info.Download,
-		Confirmed:   true,
-		Addresses:   []Address{target},
-		LastSeen:    time.Now(),
+		Alias:               info.Alias,
+		Version:             info.Version,
+		DeviceModel:         info.DeviceModel,
+		DeviceType:          info.DeviceType,
+		Fingerprint:         fingerprint,
+		Download:            info.Download,
+		Confirmed:           true,
+		FingerprintVerified: target.Protocol == v2.ProtocolHTTPS,
+		Addresses:           []Address{target},
+		LastSeen:            time.Now(),
 	}, nil
 }
 
@@ -703,13 +704,14 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 	// Trusted registration: identity from the certificate (TLS) or from the
 	// claim (plain HTTP); the IP from the TCP peer, port and protocol from JSON.
 	s.upsert(Device{
-		Alias:       info.Alias,
-		Version:     info.Version,
-		DeviceModel: info.DeviceModel,
-		DeviceType:  info.DeviceType,
-		Fingerprint: fingerprint,
-		Download:    info.Download,
-		Confirmed:   true,
+		Alias:               info.Alias,
+		Version:             info.Version,
+		DeviceModel:         info.DeviceModel,
+		DeviceType:          info.DeviceType,
+		Fingerprint:         fingerprint,
+		Download:            info.Download,
+		Confirmed:           true,
+		FingerprintVerified: certFingerprint != "",
 		Addresses: []Address{{
 			IP:       remoteIP,
 			Port:     info.Port,

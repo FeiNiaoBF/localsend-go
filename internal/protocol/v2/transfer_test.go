@@ -111,6 +111,37 @@ func TestDecodePrepareUploadAllowsEmptyFileMap(t *testing.T) {
 	}
 }
 
+func TestDecodePrepareUploadResponse(t *testing.T) {
+	response := PrepareUploadResponse{
+		SessionID: "session",
+		Files:     map[string]string{"file-a": "token-a"},
+	}
+	encoded, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodePrepareUploadResponse(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded.SessionID != "session" || decoded.Files["file-a"] != "token-a" {
+		t.Errorf("decoded response = %#v", decoded)
+	}
+}
+
+func TestDecodePrepareUploadResponseRejectsInvalidTokens(t *testing.T) {
+	tests := []string{
+		`{"sessionId":""}`,
+		`{"sessionId":"session","files":{"file":""}}`,
+		`{"sessionId":"session","files":{"":"token"}}`,
+	}
+	for _, input := range tests {
+		if _, err := DecodePrepareUploadResponse([]byte(input)); err == nil {
+			t.Errorf("DecodePrepareUploadResponse(%s) succeeded, want error", input)
+		}
+	}
+}
+
 func testSenderInfo() DeviceInfo {
 	return DeviceInfo{
 		Alias:       "sender",

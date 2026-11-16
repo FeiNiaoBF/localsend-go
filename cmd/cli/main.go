@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -24,6 +25,18 @@ func main() {
 }
 
 func run() int {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "send":
+			return runSend(os.Args[2:])
+		case "discover":
+			os.Args = append([]string{os.Args[0]}, os.Args[2:]...)
+		}
+	}
+	return runDiscover()
+}
+
+func runDiscover() int {
 	// run parses flags, validates the flag-level conversions, builds the
 	// composition root, prints events, and blocks in app.Run until shutdown.
 	defaultAlias, err := os.Hostname()
@@ -159,6 +172,190 @@ func run() int {
 		return 1
 	}
 	return 0
+}
+
+func runSend(args []string) int {
+	defaultAlias, err := os.Hostname()
+	if err != nil || defaultAlias == "" {
+		defaultAlias = "localsend-go"
+	}
+	defaultIdentityDir, err := defaultIdentityDirectory()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cannot determine identity directory: %v\n", err)
+		return 1
+	}
+
+	flags := flag.NewFlagSet("send", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	var (
+		alias            = flags.String("alias", defaultAlias, "display name announced to other devices")
+		deviceModel      = flags.String("device-model", "", "optional device model shown to other devices")
+		deviceType       = flags.String("device-type", "headless", "mobile | desktop | web | headless | server")
+		port             = flags.Int("port", 0, "HTTP(S) server port; 0 lets the OS choose")
+		multicastAddress = flags.String("multicast", v2.DefaultMulticastAddress, "IPv4 multicast group and port used for discovery")
+		https            = flags.Bool("https", true, "serve HTTPS and announce the https protocol")
+		identityDir      = flags.String("identity", defaultIdentityDir, "directory for cert.pem and key.pem")
+		to               = flags.String("to", "", "target alias, fingerprint, or http(s)://host:port")
+		fingerprint      = flags.String("fingerprint", "", "pinned SHA-256 fingerprint for an HTTPS target")
+		discoverTimeout  = flags.Duration("discover-timeout", 10*time.Second, "time to wait for an alias or fingerprint target")
+		debug            = flags.Bool("debug", false, "enable debug logging")
+	)
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	files := flags.Args()
+	if *to == "" {
+		fmt.Fprintln(os.Stderr, "-to is required")
+		return 2
+	}
+	if len(files) == 0 {
+		fmt.Fprintln(os.Stderr, "at least one file is required")
+		return 2
+	}
+
+	level := slog.LevelInfo
+	if *debug {
+		level = slog.LevelDebug
+	}
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+
+	group, groupPort, err := parseMulticastAddress(*multicastAddress)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "invalid -multicast: %v\n", err)
+		return 2
+	}
+	if *port < 0 || *port > 65535 {
+		fmt.Fprintf(os.Stderr, "invalid -port: %d\n", *port)
+		return 2
+	}
+	if !v2.DeviceType(*deviceType).Valid() {
+		fmt.Fprintf(os.Stderr, "invalid -device-type %q\n", *deviceType)
+		return 2
+	}
+	protocol := v2.ProtocolHTTP
+	if *https {
+		protocol = v2.ProtocolHTTPS
+	}
+
+	application, err := app.New(app.Config{
+		Alias:            *alias,
+		DeviceModel:      *deviceModel,
+		DeviceType:       v2.DeviceType(*deviceType),
+		Protocol:         protocol,
+		Port:             uint16(*port),
+		MulticastGroup:   group,
+		MulticastPort:    groupPort,
+		IdentityDir:      *identityDir,
+		RegisterTimeout:  2 * time.Second,
+		AnnounceInterval: 0,
+		Logger:           logger,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "configure app: %v\n", err)
+		return 1
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	runErr := make(chan error, 1)
+	runDone := false
+	go func() { runErr <- application.Run(ctx) }()
+	defer func() {
+		stop()
+		if runDone {
+			return
+		}
+		select {
+		case <-runErr:
+		case <-time.After(10 * time.Second):
+		}
+	}()
+
+	target, err := application.ResolveTarget(ctx, *to, *fingerprint, *discoverTimeout)
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return 0
+		}
+		select {
+		case appErr := <-runErr:
+			runDone = true
+			if appErr != nil {
+				err = fmt.Errorf("app: %w", appErr)
+			}
+		default:
+		}
+		fmt.Fprintf(os.Stderr, "resolve target: %v\n", err)
+		return 1
+	}
+	printSendTarget(target)
+
+	lastProgress := make(map[string]int64)
+	result, sendErr := application.Send(ctx, target, files, func(event app.SendEvent) {
+		printSendEvent(event, lastProgress)
+	})
+	printSendSummary(result)
+	if sendErr != nil {
+		if errors.Is(sendErr, context.Canceled) {
+			return 0
+		}
+		fmt.Fprintf(os.Stderr, "send failed: %v\n", sendErr)
+		return 1
+	}
+	return 0
+}
+
+func printSendTarget(target app.Target) {
+	if len(target.Addresses) == 0 {
+		return
+	}
+	address := target.Addresses[0]
+	if target.Fingerprint == "" {
+		fmt.Printf("send target: %s (unauthenticated HTTP)\n", address)
+		return
+	}
+	fmt.Printf("send target: %s fingerprint=%s\n", address, target.Fingerprint)
+}
+
+func printSendEvent(event app.SendEvent, lastProgress map[string]int64) {
+	switch event.State {
+	case app.SendPreparing:
+		fmt.Printf("preparing target=%s\n", event.Address)
+	case app.SendUploading:
+		if event.Total > 0 && event.Bytes != event.Total && event.Bytes-lastProgress[event.FileID] < 1<<20 {
+			return
+		}
+		lastProgress[event.FileID] = event.Bytes
+		fmt.Printf("uploading %s %d/%d bytes\n", event.FileName, event.Bytes, event.Total)
+	case app.SendFileDone:
+		fmt.Printf("sent %s (%d bytes)\n", event.FileName, event.Bytes)
+	case app.SendCompleted:
+		fmt.Println("send completed")
+	case app.SendCancelled:
+		fmt.Printf("send cancelled: %v\n", event.Err)
+	case app.SendFailed:
+		fmt.Printf("send failed: %v\n", event.Err)
+	}
+}
+
+func printSendSummary(result app.SendResult) {
+	if len(result.Files) == 0 {
+		return
+	}
+	uploaded := 0
+	failed := 0
+	for _, file := range result.Files {
+		if file.Uploaded {
+			uploaded++
+		}
+		if file.Err != nil {
+			failed++
+		}
+	}
+	fmt.Printf("send summary: session=%s address=%s files=%d uploaded=%d failed=%d\n",
+		result.SessionID, result.Address, len(result.Files), uploaded, failed)
 }
 
 func printEvent(event app.Event, asJSON bool) {

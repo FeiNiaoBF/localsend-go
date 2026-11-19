@@ -22,6 +22,13 @@ func ServerTLSConfig(identity *Identity) *tls.Config {
 	}
 }
 
+func clientCertificate(identity *Identity) func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+	return func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+		certificate := identity.Certificate()
+		return &certificate, nil
+	}
+}
+
 // DiscoveryClientTLSConfig returns the TLS policy for register requests sent
 // during discovery.
 //
@@ -31,8 +38,9 @@ func ServerTLSConfig(identity *Identity) *tls.Config {
 // intentionally scoped to the discovery HTTP transport.
 func DiscoveryClientTLSConfig(identity *Identity) *tls.Config {
 	return &tls.Config{
-		Certificates: []tls.Certificate{identity.Certificate()},
-		MinVersion:   tls.VersionTLS12,
+		Certificates:         []tls.Certificate{identity.Certificate()},
+		GetClientCertificate: clientCertificate(identity),
+		MinVersion:           tls.VersionTLS12,
 		// Scoped trust-on-first-use for discovery only. There is no global
 		// certificate-verification switch in this program.
 		InsecureSkipVerify: true,
@@ -52,8 +60,9 @@ func DiscoveryClientTLSConfig(identity *Identity) *tls.Config {
 func PinnedClientTLSConfig(identity *Identity, fingerprint string) *tls.Config {
 	expected := strings.ToUpper(strings.TrimSpace(fingerprint))
 	return &tls.Config{
-		Certificates: []tls.Certificate{identity.Certificate()},
-		MinVersion:   tls.VersionTLS12,
+		Certificates:         []tls.Certificate{identity.Certificate()},
+		GetClientCertificate: clientCertificate(identity),
+		MinVersion:           tls.VersionTLS12,
 		// CA verification is replaced by the explicit fingerprint check below.
 		InsecureSkipVerify: true,
 		VerifyConnection: func(state tls.ConnectionState) error {

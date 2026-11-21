@@ -1,8 +1,15 @@
 # LocalSend Go
 
-用 Go 独立实现兼容 LocalSend 的局域网文件传输客户端，桌面端计划通过 MyGo 提供。当前提供可运行的设备发现、文件接收和文件发送 CLI；桌面 UI 尚未实现。LocalSend 名称仅用于说明兼容目标；本项目与 LocalSend 官方项目无隶属或背书关系。
+用 Go 独立实现兼容 LocalSend 的局域网文件传输客户端。当前是阶段 1 协议 MVP 的可运行源码版本，提供设备发现、文件接收和文件发送 CLI；桌面 UI 尚未实现。LocalSend 名称仅用于说明兼容目标；本项目与 LocalSend 官方项目无隶属或背书关系。
 
-协议目标锁定 LocalSend Protocol v2.2，wire `version` 发送 `"2.2"`。LocalSend 1.18.2 的核心双向互通已实际验证；PIN、官方错误注入和 Linux/macOS/跨 VLAN 仍未覆盖。结果和范围见[验证记录](docs/verification.md)与[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
+## 项目阶段
+
+当前阶段是**阶段 1：协议 MVP 的可运行源码版本**，不是面向普通用户的发布版。
+
+- 目标读者：需要阅读或修改源码的开发者，以及愿意从源码构建、自行评估使用风险的早期试用者。
+- 不提供安装包、自动更新、系统托盘、桌面 UI 或发布支持承诺。
+- 命令行参数、内部结构和文档仍可能变化。
+- 官方 LocalSend 1.18.2 的核心双向互通已实际验证；PIN、官方错误注入、Linux/macOS 实机、跨 VLAN/VPN 未覆盖。结果见[验证记录](docs/verification.md)和[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
 
 ## 适用边界
 
@@ -15,18 +22,18 @@
 
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
-| 设备发现 | 已实现 | IPv4 组播公告与监听、HTTP(S) `register` / `info`、自签名 TLS 身份；Go 对 Go 验证 |
-| 文件接收 | 已实现 | `prepare-upload` / `upload` / `cancel`；流式写入临时文件，校验后发布；Go 对 Go 验证 |
-| 文件发送 | 已实现 | alias、fingerprint 或显式 URL；HTTPS 固定证书指纹；顺序上传；Go 对 Go 验证 |
-| 桌面 UI | 未实现 | 计划通过 MyGo 接入 |
-| 官方客户端互通 | 核心已验证 | 目标客户端固定为 LocalSend 1.18.2；双向发现、双向文件、空/100 MiB、拒绝、取消已实测；PIN 和错误注入未覆盖 |
-| 设备生命周期 | 已实现 | `discover` 默认每 30 秒公告；`LastSeen` 超过 2 分钟后移除并发出 `removed` 事件；`-announce-interval 0` 禁用过期清理 |
+| 设备发现 | 已实现 | IPv4 组播、HTTP(S) `register` / `info`、自签名 TLS 身份、设备表去重 |
+| 文件接收 | 已实现 | `prepare-upload` / `upload` / `cancel`；流式写入临时文件，校验后发布 |
+| 文件发送 | 已实现 | alias、fingerprint 或显式 URL；HTTPS 固定证书指纹；顺序上传 |
+| 设备生命周期 | 已实现 | 默认每 30 秒公告；`LastSeen` 超过 2 分钟后移除并发出 `removed` 事件 |
+| 桌面 UI | 未实现 | 规划见[路线图](docs/roadmap.md) |
+| 官方客户端互通 | 核心已验证 | LocalSend 1.18.2 的双向发现、双向文件、空/100 MiB、拒绝和取消已实测；PIN、错误注入和平台矩阵未覆盖 |
 
 尚未实现：PIN 授权、部分接受、并行发送、断点续传、接收进度事件、IPv6 组播、legacy 子网扫描、Stale 离线状态、网络变化后的自动恢复。完整官方矩阵的暂缓项见[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
 
-## 快速开始
+## 快速开始（从源码运行）
 
-需要 Go 1.27.3（`go.mod` 的要求）。以下命令在仓库根目录执行。
+需要 Go 1.27.3（`go.mod` 的要求）。以下命令在仓库根目录执行；当前没有安装包。
 
 ### 发现设备
 
@@ -76,7 +83,7 @@ go run ./cmd/cli send -to https://192.168.1.20:53317 `
 
 HTTPS 使用自签名证书。发现阶段接受当前有效、自签名的对端证书并记录其 SHA-256（TOFU）；发送端在文件传输连接中固定该指纹，不匹配就失败，不会降级为 TOFU 或明文 HTTP。程序没有全局关闭证书校验。HTTP 模式没有身份认证，Token 和 IP 绑定只能防止误用，不能防止局域网内的主动攻击。
 
-接收端默认拒绝写入；只有同时配置 `-receive-dir` 和 `-accept` 才会接受上传。信任流程和接收授权的取舍见 [决策记录](docs/decisions/README.md)。
+接收端默认拒绝写入；只有同时配置 `-receive-dir` 和 `-accept` 才会接受上传。信任流程和接收授权的取舍见[决策记录](docs/decisions/README.md)。
 
 ## 文档地图
 
@@ -88,19 +95,14 @@ HTTPS 使用自签名证书。发现阶段接受当前有效、自签名的对�
 | 修改文件接收 | [文件接收实现说明](docs/transfer.md) |
 | 修改文件发送 | [文件发送实现说明](docs/send.md) |
 | 知道跑过什么、什么还没验证 | [验证记录](docs/verification.md) |
+| 看后续阶段和桌面计划 | [路线图](docs/roadmap.md) |
 | 理解决策背景和取舍 | [决策记录](docs/decisions/README.md) |
-| 了解协议适配、许可与主要风险 | [项目前期检查说明](docs/项目前期检查说明.md) |
+| 了解协议适配、许可与主要风险 | [2026-11-11 前期检查](docs/archive/2026-11-11-initial-assessment.md) |
 | 对照官方协议 | [LocalSend Protocol](https://github.com/localsend/protocol) |
-| 评估桌面 UI 能力 | [MyGo](https://mygo.egoist.dev/) |
 
-## 开发路线
+## 后续阶段
 
-| 阶段 | 工作范围 | 阶段交付 |
-| --- | --- | --- |
-| 0. 协议与环境验证 | 固定 v2.2 依据和官方测试版本；准备隔离测试环境；验证 MyGo 在目标系统上的窗口、事件和文件选择能力 | 协议说明与技术验证结果 |
-| 1. 纯 Go 协议 MVP | 发现设备、HTTPS/TLS、上传协商、授权、流式传输、取消和失败清理 | 可与官方客户端互传文件的 CLI |
-| 2. 桌面 MVP | 设备列表、文件选择、接收确认、进度、取消和错误提示 | 可日常试用的 MyGo 原型 |
-| 3. 产品化 | 多文件与并发控制、托盘和后台生命周期、网络恢复、安装包和跨平台回归 | Windows / Linux 测试版本 |
+阶段 2 桌面 MVP 和阶段 3 产品化仍是规划，不是当前交付，也没有时间承诺。阶段 1 的核心交付已完成，但 PIN、官方错误注入和平台矩阵仍是明确缺口；见[路线图](docs/roadmap.md)。
 
 ## 开发与验证
 
@@ -110,6 +112,6 @@ go vet ./...
 go build ./...
 ```
 
-提交变更前应说明实现覆盖了哪些行为、运行了哪些检查，以及仍未验证的官方互通场景。当前命令和结果的记录见 [验证记录](docs/verification.md)；不要把计划中的功能描述为已经实现。
+提交变更前应说明实现覆盖了哪些行为、运行了哪些检查，以及仍未验证的官方互通场景。当前命令和结果的记录见[验证记录](docs/verification.md)；不要把计划中的功能描述为已经实现。
 
 同机运行多个实例时，使用不同的 `-port` 和不同的 `-identity` 目录，并保持相同的 `-multicast` 组播地址和端口。

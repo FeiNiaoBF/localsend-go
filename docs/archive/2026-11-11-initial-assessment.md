@@ -5,7 +5,7 @@
 **本项目目标：** Go 独立实现 LocalSend 兼容客户端，先支持发现与双向文件传输，再评估 MyGo 桌面 UI  
 **建议兼容基线：** 协议文档修订版 v2.2；官方互通测试客户端固定为 LocalSend v1.18.2
 
-> 本文是 2026-11-11 的调查记录，保留当时的判断和范围。当前实现、协议契约和验证状态分别见 [protocol.md](protocol.md)、[architecture.md](architecture.md) 和 [verification.md](verification.md)。
+> 本文是 2026-11-11 的调查记录，已归档，保留当时的判断和范围。当前实现、协议契约和验证状态分别见 [protocol.md](../protocol.md)、[architecture.md](../architecture.md) 和 [verification.md](../verification.md)。
 
 ## 结论摘要
 
@@ -123,7 +123,7 @@ Apache-2.0 还包含贡献者专利授权；若被许可方发起针对该作品
 
 ### 本项目许可文件
 
-本项目尚无实现代码，因此我为本项目新增根目录 [LICENSE](../LICENSE)，采用 **Apache-2.0**，并新增 [COPYRIGHT](../COPYRIGHT) 标记本项目原创内容的版权归属。该许可适用于本仓库自行创作的内容；它不会自动授予 LocalSend 协议文档或未来第三方依赖的版权许可。添加此文件也不意味着本项目包含 LocalSend 源代码。
+本文写作时本项目尚无实现代码，因此我为本项目新增根目录 [LICENSE](../../LICENSE)，采用 **Apache-2.0**，并新增 [COPYRIGHT](../../COPYRIGHT) 标记本项目原创内容的版权归属。该许可适用于本仓库自行创作的内容；它不会自动授予 LocalSend 协议文档或未来第三方依赖的版权许可。添加此文件也不意味着本项目包含 LocalSend 源代码。
 
 若未来确实移植或改编 LocalSend 源码，应针对复制的文件另行保留上游版权与许可声明、标明修改，并复核是否有 NOTICE、依赖许可或资产例外；不能仅凭仓库根 LICENSE 推断所有图像、商标和打包依赖都按同一许可处理。
 

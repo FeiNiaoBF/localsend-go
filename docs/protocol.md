@@ -1,7 +1,7 @@
 # LocalSend v2.2 协议契约
 
 **目标版本：** LocalSend Protocol v2.2（文档修订版）  
-**对照客户端：** LocalSend 1.18.2（尚未运行互通）  
+**对照客户端：** LocalSend 1.18.2（阶段 1 核心互通已验证；PIN、错误注入和平台矩阵未覆盖）  
 **wire `version`：** `"2.2"`  
 **范围：** 本项目使用的设备发现和 Upload API；不覆盖浏览器 Download API、PIN 授权流程和 v3。
 

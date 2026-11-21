@@ -5,10 +5,10 @@ Instructions for coding agents working in this repository. Humans should start a
 ## Project state
 
 - Go module `localsend-go`, Go 1.27.3, CLI in `cmd/cli`.
-- Implements LocalSend v2.2 device discovery, file receive, and file send. The MyGo desktop UI is planned; no UI code exists yet.
-- Target official client: LocalSend 1.18.2. Real interoperability has not been run.
+- Current deliverable is the stage 1 protocol MVP as runnable source: LocalSend v2.2 device discovery, file receive, and file send. The MyGo desktop UI is planned; no UI code exists yet.
+- Target official client: LocalSend 1.18.2. Core bidirectional interoperability has been verified; PIN, official error injection, Linux/macOS runtime, and cross-VLAN/VPN are not covered.
 - Verified on Windows 11 x64. Linux and macOS have only been cross-compiled, not run.
-- Current status and limits: [README.md](README.md). Exact checks and unverified items: [docs/verification.md](docs/verification.md).
+- Current status and limits: [README.md](README.md). Exact checks and unverified items: [docs/verification.md](docs/verification.md). Future stages: [docs/roadmap.md](docs/roadmap.md).
 
 Do not describe roadmap items as existing behavior. Do not invent commands, test results, endpoint behavior, or compatibility claims.
 
@@ -23,8 +23,9 @@ Do not describe roadmap items as existing behavior. Do not invent commands, test
 | Receive behavior, limits, cleanup | [docs/transfer.md](docs/transfer.md) |
 | Send behavior and trust | [docs/send.md](docs/send.md) |
 | Commands, environments, results, gaps | [docs/verification.md](docs/verification.md) |
+| Planned stages, not current behavior | [docs/roadmap.md](docs/roadmap.md) |
 | Design decisions and trade-offs | [docs/decisions/](docs/decisions/README.md) |
-| Historical protocol/license assessment | [docs/项目前期检查说明.md](docs/项目前期检查说明.md) |
+| Historical protocol/license assessment | [docs/archive/2026-11-11-initial-assessment.md](docs/archive/2026-11-11-initial-assessment.md) |
 
 Link to these documents; do not copy their full tables or limits into new files.
 
@@ -100,11 +101,12 @@ go run ./cmd/cli send -h
 
 ## Documentation rules
 
-- `README.md` is the project entry point: purpose, status, quick start, safety boundary, and documentation map. Move detailed protocol, architecture, and verification content to `docs/`.
+- `README.md` is the project entry point for source developers and early trial users. It must state that the current deliverable is a stage 1 source version, not a release, and keep purpose, status, quick start, safety boundary, and documentation map.
+- `docs/roadmap.md` is planning only. Do not describe stage 2 or stage 3 as current behavior or a release commitment.
 - Maintain one authoritative location per fact. Feature behavior belongs in the feature document; wire contract in `protocol.md`; system relationships in `architecture.md`; commands/results in `verification.md`; decisions with alternatives in `docs/decisions/`.
 - If behavior, commands, supported platforms, protocol assumptions, or limitations change, update the feature document and the README summary. If the change introduces a decision with real alternatives, add an ADR. If verification changes, update `verification.md` only for checks actually run.
 - Do not maintain a second test-count block, endpoint table, or limits list in another document.
-- Keep the 2026-11-11 assessment historical. It is a dated investigation, not current status; link to it rather than rewriting its conclusions.
+- Keep the 2026-11-11 assessment archived and historical. It is a dated investigation, not current status; link to `docs/archive/2026-11-11-initial-assessment.md` rather than rewriting its conclusions.
 - Write documentation in Chinese, keeping identifiers, commands, protocol names, and filenames in English. Use relative links and update the README documentation map when adding or removing documents.
 - Do not leave links to untracked diagrams; if `docs/call-graph.html` or `docs/sequence-register.html` changes, include the files with the documentation change or remove the links.
 - Do not create FAQ, troubleshooting, changelog, contributing, or governance files without a concrete reader need.

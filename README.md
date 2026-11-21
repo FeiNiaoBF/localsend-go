@@ -29,7 +29,7 @@
 | 桌面 UI | 未实现 | 规划见[路线图](docs/roadmap.md) |
 | 官方客户端互通 | 核心已验证 | LocalSend 1.18.2 的双向发现、双向文件、空/100 MiB、拒绝和取消已实测；PIN、错误注入和平台矩阵未覆盖 |
 
-尚未实现：PIN 授权、部分接受、并行发送、断点续传、接收进度事件、IPv6 组播、legacy 子网扫描、Stale 离线状态、网络变化后的自动恢复。完整官方矩阵的暂缓项见[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
+尚未实现：PIN 授权、部分接受、并行发送、断点续传、IPv6 组播、legacy 子网扫描、Stale 离线状态、网络变化后的自动恢复。CLI 尚未消费接收事件；核心已提供 `ReceiveEvents()`/`Sessions()`。完整官方矩阵的暂缓项见[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
 
 ## 快速开始（从源码运行）
 

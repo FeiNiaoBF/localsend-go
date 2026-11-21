@@ -63,7 +63,15 @@ go run ./cmd/cli -alias "Go Device" `
 | `session-done` | 所有文件到达终态且没有活动上传 |
 | `cancelled` | 会话被发送方取消、过期或服务关闭 |
 
-事件通道容量 64；发送是非阻塞的，通道满时事件会丢弃。**`Sessions()` 才是权威状态**：UI 重连或事件丢失后必须读取快照校正。快照包含活动会话和最近完成、尚未过期的会话；取消的会话立即移除，已完成会话保留到现有会话 TTL 过期。文件状态为 `pending`、`uploading`、`done` 或 `failed`，文件列表按文件 ID 稳定排序。
+事件通道容量 64；发送是非阻塞的，通道满时事件会丢弃。**`Sessions()` 才是权威状态**：UI 重连或事件丢失后必须读取快照校正。快照包含活动会话和最近完成、尚未过期的会话；取消的会话不会出现在快照中，已完成会话保留到现有会话 TTL 过期。文件状态为 `pending`、`uploading`、`done` 或 `failed`，文件列表按文件 ID 稳定排序。
+
+取消与完成按 session 锁线性化：
+
+- 文件尚未全部终态时，取消成功；后续 progress、failed、file-done 事件被抑制。
+- 所有文件都已终态后，完成优先；迟到的取消返回 200，但不会产生 `cancelled`，也不会删除已完成会话。
+- 如果取消发生在最终 rename 之后、complete 之前，complete 失败，刚发布的文件被删除，返回 409，不发 file-done。
+
+接收未启用时 `App.ReceiveEvents()` 返回已关闭 channel，不会让 UI 的 `select` 永久挂起。
 
 事件不改变接收授权：仍由 `-receive-dir` 和 `-accept` 决定是否接收，不新增逐次确认、PIN 或 UI。
 
@@ -123,4 +131,4 @@ go run ./cmd/cli -alias "Go Device" `
 - 失败文件不让会话无限重试；发送方重新 `prepare-upload` 更清晰。
 - 会话过期时间按最后一次活动计算；上传进行中的会话不清理。
 - 接收授权用两个显式 flag，而不是“有目录就收”，避免默认暴露写入能力。
-- 进度事件不在本轮加；CLI 先通过日志确认接收结果，UI 需要时再定义事件模型。
+- 接收事件已在核心提供，CLI 仍通过日志确认接收结果；UI 接入时消费 `ReceiveEvents()` 并用 `Sessions()` 校正。

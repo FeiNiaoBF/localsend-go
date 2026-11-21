@@ -14,7 +14,7 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 
 | 日期 | 检查 | 命令 | 结果 |
 | --- | --- | --- | --- |
-| 2026-11-21 | 单元与集成测试 | `go test ./... -count=1` | 131 passed，7 个包 |
+| 2026-11-21 | 单元与集成测试 | `go test ./... -count=1` | 135 passed，7 个包 |
 | 2026-11-21 | 静态检查 | `go vet ./...` | 无输出，退出码 0 |
 | 2026-11-21 | 本机构建 | `go build ./...` | 通过 |
 | 2026-11-21 | Linux 交叉编译 | `GOOS=linux go build ./...` | 通过 |
@@ -86,11 +86,12 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 
 - `accepted`、`file-started`、`file-progress`、`file-done`、`failed`、`session-done`、`cancelled` 事件。
 - 进度按 250ms 或 1 MiB 节流；事件通道容量 64，满时非阻塞丢弃。
-- `Sessions()` 返回活动及最近完成、尚未过期的会话；取消会话立即移除，已完成会话保留到 TTL。
-- app 暴露 `ReceiveEvents()` 和 `Sessions()`；接收未启用时事件通道为 nil、快照为空切片。
+- `Sessions()` 返回活动及最近完成、尚未过期的会话；取消会话不会出现在快照中，已完成会话保留到 TTL。
+- app 暴露 `ReceiveEvents()` 和 `Sessions()`；接收未启用时事件通道是已关闭 channel、快照为空切片。
+- 取消与完成按 session 锁线性化：取消先赢时不发布、不发文件终态事件；所有文件已终态后完成优先，迟到的取消不产生 `cancelled`。
 - CLI 参数、日志和 `-accept` 行为保持不变。
 
-新增测试覆盖事件顺序、文件失败、取消、过期、服务关闭、通道满时快照恢复、Removed 事件在目标解析中的处理，以及 app 级真实 HTTP 接收事件。当前 `go test ./... -count=1` 为 131 passed，`go vet ./...` 干净，`gofmt -l internal cmd` 无输出。
+新增测试覆盖事件顺序、文件失败、取消、过期、服务关闭、通道满时快照恢复、取消/完成并发线性化、取消后的文件事件抑制、Removed 事件在目标解析中的处理，以及 app 级真实 HTTP 接收事件。当前 `go test ./... -count=1` 为 135 passed，`go vet ./...` 干净，`gofmt -l internal cmd` 无输出。
 
 ## 7. 记录规则
 

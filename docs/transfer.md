@@ -63,7 +63,7 @@ go run ./cmd/cli -alias "Go Device" `
 | `session-done` | 所有文件到达终态且没有活动上传 |
 | `cancelled` | 会话被发送方取消、过期或服务关闭 |
 
-事件通道容量 64；发送是非阻塞的，通道满时事件会丢弃。**`Sessions()` 才是权威状态**：UI 重连或事件丢失后必须读取快照校正。快照包含活动会话和最近完成、尚未过期的会话；取消的会话不会出现在快照中，已完成会话保留到现有会话 TTL 过期。文件状态为 `pending`、`uploading`、`done` 或 `failed`，文件列表按文件 ID 稳定排序。
+事件通道容量 64；发送是非阻塞的，通道满时事件会丢弃。**`Sessions()` 才是权威状态**：UI 重连或事件丢失后必须读取快照校正。快照是瞬时值，并发取消可能返回一次旧快照；下一次快照以新状态为准。快照包含活动会话和最近完成、尚未过期的会话；取消的会话不会作为新快照返回，已完成会话保留到现有会话 TTL 过期。文件状态为 `pending`、`uploading`、`done` 或 `failed`，文件列表按文件 ID 稳定排序。
 
 取消与完成按 session 状态锁和 session 级事件锁线性化，取舍见[决策 0006](decisions/0006-receive-terminal-race.md)：
 
@@ -72,7 +72,7 @@ go run ./cmd/cli -alias "Go Device" `
 - 如果取消发生在最终 rename 之后、complete 之前，complete 失败，刚发布的文件被删除，返回 409，不发 file-done。
 - 所有会话事件在同一个 `eventMu` 下转换和发送，取消赢得事件锁后不会再出现该会话的文件事件。
 
-接收未启用时 `App.ReceiveEvents()` 返回已关闭 channel，不会让 UI 的 `select` 永久挂起。
+接收未启用时 `App.ReceiveEvents()` 返回已关闭 channel，不会让 UI 的 `select` 永久挂起；消费者应检查 receive 的 `ok` 值。
 
 事件不改变接收授权：仍由 `-receive-dir` 和 `-accept` 决定是否接收，不新增逐次确认、PIN 或 UI。
 

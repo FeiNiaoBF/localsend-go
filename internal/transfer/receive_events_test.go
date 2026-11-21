@@ -267,6 +267,57 @@ func (b *blockingReadCloser) Read([]byte) (int, error) {
 
 func (b *blockingReadCloser) Close() error { return nil }
 
+func TestMultiFileCancelDoesNotEmitLaterFileEvents(t *testing.T) {
+	service, _, _ := newTestService(t, Config{Accept: true})
+	files := map[string]v2.FileMetadata{
+		"first":  {ID: "first", FileName: "first.txt", Size: 1},
+		"second": {ID: "second", FileName: "second.txt", Size: 1},
+	}
+	sess, err := newSession(netip.MustParseAddr("192.168.1.20"), "fp", "fp", "sender", files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := service.ReceiveEvents()
+	service.acceptReceiveSession(sess)
+	if event := waitReceiveState(t, events, ReceiveAccepted); event.SessionID != sess.id {
+		t.Fatalf("unexpected accepted event: %#v", event)
+	}
+	if _, ok := service.startReceiveFile(sess, "first"); !ok {
+		t.Fatal("first file did not start")
+	}
+	if _, ok := service.startReceiveFile(sess, "second"); !ok {
+		t.Fatal("second file did not start")
+	}
+	for range 2 {
+		if event := waitReceiveEvent(t, events); event.State != ReceiveFileStarted {
+			t.Fatalf("unexpected start event: %#v", event)
+		}
+	}
+	if !service.completeReceiveFile(sess, "first", "first.txt", "final-first", 1) {
+		t.Fatal("first file did not complete")
+	}
+	if event := waitReceiveState(t, events, ReceiveFileDone); event.FileID != "first" {
+		t.Fatalf("unexpected done event: %#v", event)
+	}
+	if !service.cancelReceiveSession(sess, errors.New("cancel")) {
+		t.Fatal("cancel did not win with one file remaining")
+	}
+	if event := waitReceiveState(t, events, ReceiveCancelled); event.Err == nil {
+		t.Fatalf("cancel event has no reason: %#v", event)
+	}
+
+	service.progressReceiveFile(sess, "second", "second.txt", 1, 1)
+	if service.completeReceiveFile(sess, "second", "second.txt", "final-second", 1) {
+		t.Fatal("second file completed after cancellation")
+	}
+	service.failReceiveFile(sess, "second", "second.txt", errors.New("late failure"))
+	select {
+	case event := <-events:
+		t.Fatalf("late file event after cancellation: %#v", event)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
 func TestReceiveEventsDropDoesNotAffectSnapshot(t *testing.T) {
 	service, mux, _ := newTestService(t, Config{Accept: true})
 	service.events = make(chan ReceiveEvent, 1)

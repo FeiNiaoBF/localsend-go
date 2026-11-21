@@ -3,6 +3,8 @@ package transfer
 import (
 	"io"
 	"time"
+
+	v2 "localsend-go/internal/protocol/v2"
 )
 
 // ReceiveState identifies a receive-session lifecycle event. Events are
@@ -89,7 +91,52 @@ func (s *Service) emitReceive(event ReceiveEvent) {
 	}
 }
 
+func (s *Service) acceptReceiveSession(sess *session) {
+	sess.eventMu.Lock()
+	defer sess.eventMu.Unlock()
+	s.emitSessionReceive(sess, ReceiveAccepted)
+}
+
+func (s *Service) startReceiveFile(sess *session, fileID string) (v2.FileMetadata, bool) {
+	sess.eventMu.Lock()
+	defer sess.eventMu.Unlock()
+	meta, ok := sess.beginUpload(fileID)
+	if !ok {
+		return v2.FileMetadata{}, false
+	}
+	s.emitReceive(ReceiveEvent{
+		State:             ReceiveFileStarted,
+		SessionID:         sess.id,
+		SenderAlias:       sess.alias,
+		SenderFingerprint: sess.senderFingerprint,
+		FileID:            fileID,
+		FileName:          meta.FileName,
+		Total:             int64(meta.Size),
+	})
+	return meta, true
+}
+
+func (s *Service) progressReceiveFile(sess *session, fileID, name string, total, bytes int64) {
+	sess.eventMu.Lock()
+	defer sess.eventMu.Unlock()
+	if !sess.setProgress(fileID, bytes) {
+		return
+	}
+	s.emitReceive(ReceiveEvent{
+		State:             ReceiveFileProgress,
+		SessionID:         sess.id,
+		SenderAlias:       sess.alias,
+		SenderFingerprint: sess.senderFingerprint,
+		FileID:            fileID,
+		FileName:          name,
+		Bytes:             bytes,
+		Total:             total,
+	})
+}
+
 func (s *Service) failReceiveFile(sess *session, fileID, name string, err error) {
+	sess.eventMu.Lock()
+	defer sess.eventMu.Unlock()
 	if !sess.fail(fileID, err) {
 		return
 	}
@@ -102,6 +149,46 @@ func (s *Service) failReceiveFile(sess *session, fileID, name string, err error)
 		FileName:          name,
 		Err:               err,
 	})
+}
+
+func (s *Service) completeReceiveFile(sess *session, fileID, name, finalPath string, total int64) bool {
+	sess.eventMu.Lock()
+	defer sess.eventMu.Unlock()
+	if !sess.complete(fileID, finalPath, uint64(total)) {
+		return false
+	}
+	s.emitReceive(ReceiveEvent{
+		State:             ReceiveFileDone,
+		SessionID:         sess.id,
+		SenderAlias:       sess.alias,
+		SenderFingerprint: sess.senderFingerprint,
+		FileID:            fileID,
+		FileName:          name,
+		Bytes:             total,
+		Total:             total,
+		Path:              finalPath,
+	})
+	return true
+}
+
+func (s *Service) finishReceiveUpload(sess *session) (remaining int, done bool) {
+	sess.eventMu.Lock()
+	defer sess.eventMu.Unlock()
+	remaining, done = sess.endUpload()
+	if done {
+		s.emitSessionReceive(sess, ReceiveSessionDone)
+	}
+	return remaining, done
+}
+
+func (s *Service) cancelReceiveSession(sess *session, reason error) bool {
+	sess.eventMu.Lock()
+	defer sess.eventMu.Unlock()
+	if !sess.cancelSession(reason) {
+		return false
+	}
+	s.emitSessionReceive(sess, ReceiveCancelled)
+	return true
 }
 
 // receiveProgressWriter throttles progress events to at most one per 250 ms or

@@ -45,6 +45,7 @@ type session struct {
 	cancel            context.CancelFunc
 
 	mu        sync.Mutex
+	eventMu   sync.Mutex // serializes session state transitions with event delivery
 	files     map[string]*sessionFile
 	remaining int
 	active    int

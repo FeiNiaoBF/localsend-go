@@ -95,7 +95,7 @@ func (s *Service) handlePrepareUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	sess.mu.Unlock()
 
-	s.emitSessionReceive(sess, ReceiveAccepted)
+	s.acceptReceiveSession(sess)
 	s.log.Info("Transfer accepted",
 		"session", sess.id,
 		"sender", request.Info.Alias,
@@ -143,26 +143,14 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	meta, ok := sess.beginUpload(fileID)
+	meta, ok := s.startReceiveFile(sess, fileID)
 	if !ok {
 		http.Error(w, "file is not awaiting upload", http.StatusConflict)
 		return
 	}
 	total := int64(meta.Size)
-	s.emitReceive(ReceiveEvent{
-		State:             ReceiveFileStarted,
-		SessionID:         sess.id,
-		SenderAlias:       sess.alias,
-		SenderFingerprint: sess.senderFingerprint,
-		FileID:            fileID,
-		FileName:          meta.FileName,
-		Total:             total,
-	})
 	defer func() {
-		remaining, done := sess.endUpload()
-		if done {
-			s.emitSessionReceive(sess, ReceiveSessionDone)
-		}
+		remaining, _ := s.finishReceiveUpload(sess)
 		if remaining == 0 {
 			s.removeSenderSession(sess)
 		}
@@ -204,19 +192,7 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 	progress := &receiveProgressWriter{
 		writer: io.MultiWriter(temp, hasher),
 		emit: func(bytes int64) {
-			if !sess.setProgress(fileID, bytes) {
-				return
-			}
-			s.emitReceive(ReceiveEvent{
-				State:             ReceiveFileProgress,
-				SessionID:         sess.id,
-				SenderAlias:       sess.alias,
-				SenderFingerprint: sess.senderFingerprint,
-				FileID:            fileID,
-				FileName:          meta.FileName,
-				Bytes:             bytes,
-				Total:             total,
-			})
+			s.progressReceiveFile(sess, fileID, meta.FileName, total, bytes)
 		},
 	}
 	written, copyErr := io.Copy(progress, io.LimitReader(body, int64(meta.Size)+1))
@@ -267,22 +243,13 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	published = true
-	if !sess.complete(fileID, finalPath, meta.Size) {
-		_ = os.Remove(finalPath)
+	if !s.completeReceiveFile(sess, fileID, meta.FileName, finalPath, total) {
+		if err := os.Remove(finalPath); err != nil && !os.IsNotExist(err) {
+			s.log.Warn("Could not remove file published after cancellation", "path", finalPath, "error", err)
+		}
 		http.Error(w, "session was cancelled", http.StatusConflict)
 		return
 	}
-	s.emitReceive(ReceiveEvent{
-		State:             ReceiveFileDone,
-		SessionID:         sess.id,
-		SenderAlias:       sess.alias,
-		SenderFingerprint: sess.senderFingerprint,
-		FileID:            fileID,
-		FileName:          meta.FileName,
-		Bytes:             total,
-		Total:             total,
-		Path:              finalPath,
-	})
 
 	s.log.Info("File received",
 		"session", sessionID,
@@ -300,9 +267,8 @@ func (s *Service) handleCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess := s.session(sessionID)
-	if sess != nil && sess.cancelSession(errors.New("cancelled by sender")) {
+	if sess != nil && s.cancelReceiveSession(sess, errors.New("cancelled by sender")) {
 		s.removeSession(sessionID)
-		s.emitSessionReceive(sess, ReceiveCancelled)
 		sess.cleanupTemps()
 		s.log.Info("Transfer session cancelled", "session", sessionID)
 	}

@@ -163,9 +163,7 @@ func (s *Service) Close() {
 
 		close(s.done)
 		for _, sess := range sessions {
-			if sess.cancelSession(errClosed) {
-				s.emitSessionReceive(sess, ReceiveCancelled)
-			}
+			s.cancelReceiveSession(sess, errClosed)
 			sess.cleanupTemps()
 		}
 		s.closeReceiveEvents()
@@ -203,9 +201,7 @@ func (s *Service) expire(now time.Time) {
 	s.mu.Unlock()
 
 	for _, sess := range expired {
-		if sess.cancelSession(fmt.Errorf("session expired")) {
-			s.emitSessionReceive(sess, ReceiveCancelled)
-		}
+		s.cancelReceiveSession(sess, fmt.Errorf("session expired"))
 		sess.cleanupTemps()
 		s.log.Debug("Transfer session expired", "session", sess.id)
 	}

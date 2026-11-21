@@ -148,6 +148,46 @@ func (s *Store) Snapshot() []Device {
 	return result
 }
 
+// Touch refreshes the LastSeen timestamp of an existing device. It is used for
+// valid multicast announcements, which prove the peer is still present even
+// when the register request is still in flight or in cooldown.
+func (s *Store) Touch(fingerprint string, at time.Time) bool {
+	if at.IsZero() {
+		at = time.Now()
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	device, exists := s.devices[fingerprint]
+	if !exists {
+		return false
+	}
+	device.LastSeen = at
+	s.devices[fingerprint] = device
+	return true
+}
+
+// RemoveExpired deletes devices last seen at or before cutoff and returns the
+// removed snapshots in fingerprint order. Callers emit one removal event per
+// returned device and use the store as the authoritative post-removal state.
+func (s *Store) RemoveExpired(cutoff time.Time) []Device {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	removed := make([]Device, 0)
+	for fingerprint, device := range s.devices {
+		if !device.LastSeen.After(cutoff) {
+			removed = append(removed, cloneDevice(device))
+			delete(s.devices, fingerprint)
+		}
+	}
+	slices.SortFunc(removed, func(a, b Device) int {
+		return cmp.Compare(a.Fingerprint, b.Fingerprint)
+	})
+	return removed
+}
+
 // Len returns the number of stored devices.
 func (s *Store) Len() int {
 	s.mu.Lock()

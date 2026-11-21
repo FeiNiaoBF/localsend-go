@@ -58,7 +58,7 @@ func runDiscover() int {
 		https            = flag.Bool("https", true, "serve HTTPS and announce the https protocol")
 		identityDir      = flag.String("identity", defaultIdentityDir, "directory for cert.pem and key.pem")
 		registerTimeout  = flag.Duration("register-timeout", 2*time.Second, "timeout for each outgoing register request")
-		announceInterval = flag.Duration("announce-interval", 0, "repeat announcements at this interval; 0 announces once at startup")
+		announceInterval = flag.Duration("announce-interval", 30*time.Second, "repeat announcements at this interval; 0 announces once at startup and disables device expiry")
 		receiveDir       = flag.String("receive-dir", "", "directory for received files; empty disables receiving")
 		acceptTransfers  = flag.Bool("accept", false, "accept incoming transfers without prompting; requires -receive-dir")
 		jsonOutput       = flag.Bool("json", false, "print one JSON object per device event")
@@ -361,7 +361,10 @@ func printSendSummary(result app.SendResult) {
 func printEvent(event app.Event, asJSON bool) {
 	if asJSON {
 		kind := "updated"
-		if event.New {
+		switch {
+		case event.Removed:
+			kind = "removed"
+		case event.New:
 			kind = "discovered"
 		}
 		output := struct {
@@ -379,7 +382,10 @@ func printEvent(event app.Event, asJSON bool) {
 		protocol = string(primary.Protocol)
 	}
 	kind := "updated"
-	if event.New {
+	switch {
+	case event.Removed:
+		kind = "removed"
+	case event.New:
 		kind = "discovered"
 	}
 	fmt.Printf("%-10s alias=%q address=%s protocol=%s version=%s type=%s model=%q fingerprint=%s confirmed=%t\n",

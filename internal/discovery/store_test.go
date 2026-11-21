@@ -94,6 +94,60 @@ func TestStoreIgnoresHeartbeatOnlyUpdate(t *testing.T) {
 	}
 }
 
+func TestStoreTouchRefreshesKnownDevice(t *testing.T) {
+	store := NewStore(10)
+	device := Device{
+		Alias:       "peer",
+		Fingerprint: "peer-fingerprint",
+		Addresses: []Address{{
+			IP:       netip.MustParseAddr("192.168.1.10"),
+			Port:     53317,
+			Protocol: v2.ProtocolHTTP,
+		}},
+		LastSeen: time.Unix(100, 0),
+	}
+	if _, _, _, err := store.Upsert(device); err != nil {
+		t.Fatal(err)
+	}
+	if !store.Touch("peer-fingerprint", time.Unix(200, 0)) {
+		t.Fatal("Touch returned false for a known device")
+	}
+	devices := store.Snapshot()
+	if len(devices) != 1 || !devices[0].LastSeen.Equal(time.Unix(200, 0)) {
+		t.Fatalf("LastSeen not refreshed: %#v", devices)
+	}
+	if store.Touch("unknown", time.Unix(300, 0)) {
+		t.Fatal("Touch returned true for an unknown device")
+	}
+}
+
+func TestStoreRemoveExpired(t *testing.T) {
+	store := NewStore(10)
+	for i, fingerprint := range []string{"oldest", "middle", "newest"} {
+		_, _, _, err := store.Upsert(Device{
+			Alias:       fingerprint,
+			Fingerprint: fingerprint,
+			Addresses: []Address{{
+				IP:       netip.MustParseAddr("192.168.1.10"),
+				Port:     uint16(53317 + i),
+				Protocol: v2.ProtocolHTTP,
+			}},
+			LastSeen: time.Unix(int64(i), 0),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	removed := store.RemoveExpired(time.Unix(1, 0))
+	if len(removed) != 2 || removed[0].Fingerprint != "middle" || removed[1].Fingerprint != "oldest" {
+		t.Fatalf("unexpected removed devices: %#v", removed)
+	}
+	devices := store.Snapshot()
+	if len(devices) != 1 || devices[0].Fingerprint != "newest" {
+		t.Fatalf("unexpected remaining devices: %#v", devices)
+	}
+}
+
 func TestStoreEvictsOldestDevice(t *testing.T) {
 	store := NewStore(2)
 	for i, fingerprint := range []string{"oldest", "middle", "newest"} {

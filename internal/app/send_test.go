@@ -117,6 +117,31 @@ func TestResolveTargetWaitsForFingerprintVerification(t *testing.T) {
 	})
 }
 
+func TestResolveTargetDropsRemovedDevice(t *testing.T) {
+	fingerprint := strings.Repeat("C", 64)
+	device := Device{
+		Alias:               "peer",
+		Fingerprint:         fingerprint,
+		Confirmed:           true,
+		FingerprintVerified: true,
+		Addresses: []discovery.Address{{
+			IP:       netip.MustParseAddr("192.168.1.22"),
+			Port:     53317,
+			Protocol: v2.ProtocolHTTPS,
+		}},
+	}
+	events := make(chan Event, 1)
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		events <- Event{Device: device, Removed: true}
+		close(events)
+	}()
+	_, err := resolveTarget(context.Background(), []Device{device}, events, "peer", "", 2*time.Second)
+	if err == nil {
+		t.Fatal("removed device was still resolved")
+	}
+}
+
 func TestResolveTargetReportsUnverifiedHTTPS(t *testing.T) {
 	fingerprint := strings.Repeat("B", 64)
 	device := Device{

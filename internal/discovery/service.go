@@ -33,6 +33,7 @@ const (
 	maxRegisterCooldownEntries  = 4096
 	maxConsecutiveReceiveErrors = 10
 	eventChannelCapacity        = 64
+	defaultDeviceTTL            = 2 * time.Minute
 )
 
 // Config controls one discovery service.
@@ -61,16 +62,25 @@ type Config struct {
 	RegisterTimeout time.Duration
 
 	// AnnounceInterval, when positive, repeats the announcement burst.
-	// Zero announces once at startup.
+	// Zero announces once at startup. Device expiry is enabled only together
+	// with a positive interval, because official LocalSend clients may answer
+	// this device's announcements with register requests instead of announcing
+	// on their own.
 	AnnounceInterval time.Duration
+
+	// DeviceTTL is the maximum age of LastSeen before a device is removed.
+	// A non-positive value uses defaultDeviceTTL. Removal runs only when
+	// AnnounceInterval is positive.
+	DeviceTTL time.Duration
 
 	Logger *slog.Logger
 }
 
-// Event reports a newly discovered or updated device.
+// Event reports a newly discovered, updated, or removed device.
 type Event struct {
-	Device Device
-	New    bool
+	Device  Device
+	New     bool
+	Removed bool
 }
 
 // Service discovers LocalSend peers over UDP multicast and registers its HTTP
@@ -141,6 +151,9 @@ func New(cfg Config) (*Service, error) {
 	}
 	if cfg.RegisterTimeout <= 0 {
 		cfg.RegisterTimeout = 2 * time.Second
+	}
+	if cfg.DeviceTTL <= 0 {
+		cfg.DeviceTTL = defaultDeviceTTL
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
@@ -214,6 +227,14 @@ func (s *Service) Run(ctx context.Context) (runErr error) {
 		defer s.wg.Done()
 		s.announceLoop(runCtx)
 	}()
+
+	if s.cfg.AnnounceInterval > 0 {
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			s.expireLoop(runCtx)
+		}()
+	}
 
 	s.log.Info("Discovery started",
 		"alias", s.info.Alias,
@@ -400,6 +421,10 @@ func (s *Service) handleDatagram(ctx context.Context, data []byte, source *net.U
 	}
 
 	if announcement.Announce {
+		// The announcement is liveness evidence even when the register request
+		// is skipped by cooldown or capacity. Known devices refresh LastSeen;
+		// unknown devices are still added only after register or UDP fallback.
+		s.store.Touch(announcement.Fingerprint, time.Now())
 		s.scheduleRegister(ctx, address, announcement.Fingerprint, source)
 		return
 	}
@@ -507,6 +532,34 @@ func (s *Service) rememberRegisterLocked(key string, now time.Time) {
 		}
 	}
 	s.lastRegister[key] = now
+}
+
+func (s *Service) expireLoop(ctx context.Context) {
+	interval := s.cfg.DeviceTTL / 4
+	if interval < time.Second {
+		interval = time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			s.expireDevices(now)
+		}
+	}
+}
+
+// expireDevices removes devices whose LastSeen is at or before the TTL cutoff.
+// The store deletion happens before event emission, so Devices() is already
+// authoritative for consumers that observe the removal event.
+func (s *Service) expireDevices(now time.Time) {
+	removed := s.store.RemoveExpired(now.Add(-s.cfg.DeviceTTL))
+	for _, device := range removed {
+		s.log.Debug("Device expired", "alias", device.Alias, "fingerprint", device.Fingerprint)
+		s.emit(Event{Device: device, Removed: true})
+	}
 }
 
 // upsert is the single funnel: a successful outgoing register, an incoming
@@ -719,6 +772,7 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 		}},
 		LastSeen: time.Now(),
 	})
+	s.log.Debug("Register request accepted", "alias", info.Alias, "remote", remoteIP.String(), "fingerprint", fingerprint)
 
 	writeJSON(w, s.registerResponse())
 }

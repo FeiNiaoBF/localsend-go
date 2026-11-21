@@ -105,6 +105,39 @@ func TestRegisterHandlerRecordsPeer(t *testing.T) {
 	}
 }
 
+func TestExpireDevicesRemovesAndEmits(t *testing.T) {
+	service := testService(t, v2.ProtocolHTTP)
+	service.cfg.DeviceTTL = time.Minute
+	base := time.Unix(1000, 0)
+	service.upsert(Device{
+		Alias:       "peer",
+		Fingerprint: "peer-fingerprint",
+		Addresses: []Address{{
+			IP:       netip.MustParseAddr("192.168.1.50"),
+			Port:     9999,
+			Protocol: v2.ProtocolHTTP,
+		}},
+		LastSeen: base,
+	})
+	select {
+	case <-service.Events():
+	case <-time.After(time.Second):
+		t.Fatal("no discovery event emitted")
+	}
+	service.expireDevices(base.Add(2 * time.Minute))
+	if len(service.Devices()) != 0 {
+		t.Fatalf("devices remain after expiry: %#v", service.Devices())
+	}
+	select {
+	case event := <-service.Events():
+		if !event.Removed || event.Device.Fingerprint != "peer-fingerprint" {
+			t.Fatalf("unexpected expiry event: %#v", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no expiry event emitted")
+	}
+}
+
 func TestRegisterHandlerAcceptsHTTPSPeerOverHTTPTransport(t *testing.T) {
 	service := testService(t, v2.ProtocolHTTP)
 	peer := v2.DeviceInfo{

@@ -88,6 +88,10 @@ func resolveTarget(ctx context.Context, initial []Device, events <-chan Event, r
 			if !ok {
 				goto done
 			}
+			if event.Removed {
+				delete(candidates, event.Device.Fingerprint)
+				continue
+			}
 			consider(event.Device)
 			if !fingerprintRef && len(readyDevices(candidates)) > 0 {
 				startSettle()

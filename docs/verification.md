@@ -14,11 +14,11 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 
 | 日期 | 检查 | 命令 | 结果 |
 | --- | --- | --- | --- |
-| 2026-11-20 | 单元与集成测试 | `go test ./... -count=1` | 119 passed，7 个包 |
-| 2026-11-19 | 静态检查 | `go vet ./...` | 无输出，退出码 0 |
-| 2026-11-19 | 本机构建 | `go build ./...` | 通过 |
-| 2026-11-19 | Linux 交叉编译 | `GOOS=linux go build ./...` | 通过 |
-| 2026-11-19 | macOS 交叉编译 | `GOOS=darwin go build ./...` | 通过 |
+| 2026-11-21 | 单元与集成测试 | `go test ./... -count=1` | 124 passed，7 个包 |
+| 2026-11-21 | 静态检查 | `go vet ./...` | 无输出，退出码 0 |
+| 2026-11-21 | 本机构建 | `go build ./...` | 通过 |
+| 2026-11-21 | Linux 交叉编译 | `GOOS=linux go build ./...` | 通过 |
+| 2026-11-21 | macOS 交叉编译 | `GOOS=darwin go build ./...` | 通过 |
 
 测试计数只在本表维护；功能文档不再重复具体数量。测试数量变化时更新本行，不需要改其他文档。
 
@@ -26,7 +26,7 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 
 | 领域 | 已覆盖 | 未覆盖 |
 | --- | --- | --- |
-| 发现 | HTTP、HTTPS 和混合协议的组播公告、注册、去重、地址合并；连接数限制；指纹与证书校验；UDP 回退；官方 CLI 双向发现 | Linux 实机、跨 VLAN/VPN、防火墙、网络切换、IPv6、legacy 扫描 |
+| 发现 | HTTP、HTTPS 和混合协议的组播公告、注册、去重、地址合并；连接数限制；指纹与证书校验；UDP 回退；官方 CLI 双向发现；公告心跳、LastSeen 过期和 Removed 事件 | Linux 实机、跨 VLAN/VPN、防火墙、网络切换、IPv6、legacy 扫描、Stale 状态 |
 | 接收 | 会话协商、拒绝、空文件、2 MiB 流式文件、SHA-256 不符、大小不符、错误 Token、错误 IP、重复上传、取消、过期、路径穿越、同名文件后缀、临时文件清理；官方 GUI 1 KiB、官方 CLI 空文件和 100 MiB 文件接收、官方拒绝、官方取消、官方 CLI → Go HTTP | PIN（未实现）、部分接受、断点续传、并发多文件压力、官方错误矩阵 |
 | 发送 | 固定 TLS 指纹、HTTP 发送、多文件、空文件、2 MiB 文件、`Content-Length`、进度/完成事件、`prepare-upload` 的 200/204/401/403/409/429/500、上传取消、422 后取消、部分 Token 拒绝、预检回退、错误指纹在 prepare 前失败、Go 对 Go HTTPS 上传；官方 CLI 显式 URL 与 alias 小文件发送 | PIN、并行上传、断点续传、总上传超时、挂死连接、大文件官方矩阵 |
 | 安全 | 自签名校验、指纹匹配与不匹配、过期证书、CA 签发证书拒绝、真实 mTLS 握手客户端证书出示 | 真实中间人、证书轮换流程、UI 信任确认 |
@@ -65,7 +65,22 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 
 单元测试和 Go 对 Go 集成测试不能替代官方互通证据。
 
-## 5. 记录规则
+## 5. S7 设备生命周期观察
+
+**观察日期：** 2026-11-21（约 10 分 18 秒）
+
+**观察端：** Go 观察实例，`-announce-interval 5s`，独立 identity；同一主机运行 LocalSend 1.18.2 GUI。
+
+- 13:03:49 启动观察端；官方 GUI `Clever Blackberry` 对启动公告 burst 在约 0.1 s / 0.5 s / 2 s 返回 `POST /register`，随后在每个 5 秒公告后继续 register。
+- 在 13:03:49–13:14:07 的观察窗口中记录到 130 次官方 GUI register；没有收到官方 GUI 的组播公告。期间另有 8 条组播来自临时启动的 GoDefaultObserver，不属于官方客户端。
+- 官方主要通过响应 Go 公告来刷新可达性，而不是自己周期性公告。
+- 因此只按 `LastSeen` 删除而不发心跳会误删在线设备；实现改为默认每 30 秒公告，并使用 `DeviceTTL=2m`。
+- 独立的默认 30 秒观察端在启动 burst 后约 33 秒收到官方 register，确认 30 秒心跳也能触发刷新。
+- 新增测试：`TestStoreTouchRefreshesKnownDevice`、`TestStoreRemoveExpired`、`TestExpireDevicesRemovesAndEmits`、`TestResolveTargetDropsRemovedDevice`、CLI JSON `removed` 输出测试。
+
+决策与替代方案见[决策 0005](decisions/0005-device-liveness.md)。
+
+## 6. 记录规则
 
 - 每次执行检查后更新日期、命令、环境和结果；无法执行的项目保持明确标注。
 - 不在 README 或功能文档里另写一份测试计数或命令结果；这些文档链接到本页。

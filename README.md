@@ -20,8 +20,9 @@
 | 文件发送 | 已实现 | alias、fingerprint 或显式 URL；HTTPS 固定证书指纹；顺序上传；Go 对 Go 验证 |
 | 桌面 UI | 未实现 | 计划通过 MyGo 接入 |
 | 官方客户端互通 | 核心已验证 | 目标客户端固定为 LocalSend 1.18.2；双向发现、双向文件、空/100 MiB、拒绝、取消已实测；PIN 和错误注入未覆盖 |
+| 设备生命周期 | 已实现 | `discover` 默认每 30 秒公告；`LastSeen` 超过 2 分钟后移除并发出 `removed` 事件；`-announce-interval 0` 禁用过期清理 |
 
-尚未实现：PIN 授权、部分接受、并行发送、断点续传、接收进度事件、IPv6 组播、legacy 子网扫描、设备过期、网络变化后的自动恢复。完整官方矩阵的暂缓项见[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
+尚未实现：PIN 授权、部分接受、并行发送、断点续传、接收进度事件、IPv6 组播、legacy 子网扫描、Stale 离线状态、网络变化后的自动恢复。完整官方矩阵的暂缓项见[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
 
 ## 快速开始
 
@@ -44,9 +45,9 @@ go run ./cmd/cli -alias "Go Device 2" -port 53318 `
 同机多实例必须指定不同的 `-identity` 目录，否则它们共享 fingerprint，会互相视为自身消息。常用参数：
 
 - `-https=false`：明文 HTTP 发现。
-- `-json`：每个设备事件输出一行 JSON。
+- `-json`：每个设备事件输出一行 JSON；事件为 `discovered`、`updated` 或 `removed`。
 - `-debug`：输出组播加入、公告接收和注册结果等诊断日志。
-- `-announce-interval 30s`：周期性重发公告；默认只在启动时发送。
+- `-announce-interval`：周期性重发公告，默认 30 秒；设为 0 时只在启动时发送，并禁用设备过期。
 - `-multicast`：组播组和端口，默认 `224.0.0.167:53317`。
 
 完整参数见 `go run ./cmd/cli -h` 和 `go run ./cmd/cli send -h`。发现成功只证明组播和注册请求在该网络路径上可达，不证明接收或发送可用。

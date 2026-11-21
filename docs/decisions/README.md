@@ -6,5 +6,6 @@
 - [0002 接收文件先写临时文件，校验后发布](0002-upload-publish-order.md)
 - [0003 接收默认关闭，写入授权需要两个显式开关](0003-receive-authorization.md)
 - [0004 S6 官方互通按阶段 1 核心范围结项](0004-s6-official-interop-scope.md)
+- [0005 设备存活使用公告心跳和 LastSeen 过期](0005-device-liveness.md)
 
 新增记录时复制现有文件的结构，使用下一个编号，并更新本索引。

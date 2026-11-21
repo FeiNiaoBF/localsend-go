@@ -26,8 +26,9 @@ Go 程序发现 LocalSend 设备的核心路径是：
 | HTTP(S) 端口 | `53317` |
 | 组播 TTL | `1`（仅本地链路） |
 | 组播回环 | 开启；用指纹过滤自己的消息 |
-| 公告次数 | 启动时 3 次，间隔 100ms / 500ms / 2s |
+| 公告次数 | 启动时 3 次，间隔 100ms / 500ms / 2s；之后默认每 30s 重复 |
 | 注册超时 | 每次 2s（可配置） |
+| 设备过期 | `LastSeen` 超过 2 分钟；仅在公告间隔大于 0 时清理 |
 | 协议版本字符串 | `"2.2"` |
 
 官方 v2.2 文档的公告示例使用 `"version": "2.0"`，但 LocalSend 1.18.x 的源码常量为 `"2.2"`。本实现发送 `"2.2"`，解析时不限制具体版本字符串。
@@ -90,7 +91,9 @@ sequenceDiagram
 - 地址按“非回环优先、IP、端口、协议”稳定排序，最多保留 8 个。
 - `confirmed=true` 表示至少一次 HTTP(S) 注册成功。
 - 只收到 UDP 回退消息时记录为 `confirmed=false`，因为该信息未经 HTTP 交换确认。
-- `LastSeen` 会刷新，但仅刷新时间不会产生 CLI 事件；别名、地址、确认状态等可见字段变化才输出 `updated`。
+- `LastSeen` 会在合法公告、register 和 UDP fallback 时刷新；仅刷新时间不会产生 CLI 事件，别名、地址、确认状态等可见字段变化才输出 `updated`。
+- 超过 `DeviceTTL`（默认 2 分钟）未刷新的设备会从设备表删除并输出 `removed`。`-announce-interval 0` 禁用清理，避免没有公告心跳时误删在线设备。
+- CLI 事件类型为 `discovered`、`updated`、`removed`；`-json` 每个事件输出一行，`removed` 仍带最后一份设备快照。事件可能因缓冲区满而丢弃，UI/调用方应以 `Devices()` 快照校正。
 - 设备表最多 1024 条，满时淘汰最久未见的记录。
 - 同一指纹的注册请求有 2 秒冷却，避免公告重传和多网卡重复触发注册风暴。
 
@@ -113,7 +116,7 @@ sequenceDiagram
 - **仅 IPv4 组播。** LocalSend 当前还有 IPv6 组播扩展（`ff12::fd3a:e420`），本实现未加入。
 - **未实现 legacy 子网扫描。** 组播失败时不会逐个探测本地网段，避免未经用户预期的全网扫描。
 - **组播不保证可达。** VLAN、AP isolation、VPN、Windows 防火墙和虚拟网卡都可能阻止组播或注册 TCP。TTL=1 限制了跨路由。
-- **未实现设备过期。** 设备在进程生命周期内保留；没有定期清理或离线检测。
+- **设备过期依赖公告心跳。** 默认 `discover` 每 30 秒公告一次；若显式设置 `-announce-interval 0`，不会进行 `LastSeen` 过期清理，也不会有 Removed 事件。没有 Stale 状态，也没有主动探测。
 - **网络变化后需重启。** 进程启动后不会监听接口/地址变化；切换 Wi-Fi、VPN 或休眠恢复后应重新启动发现服务。
 - **官方客户端核心互通已验证。** LocalSend 1.18.2 GUI/CLI 与 Go 的双向发现和注册已实际通过；PIN、错误注入和平台矩阵未覆盖，见[验证记录](verification.md)。
 - **未验证 Linux。** 当前实测环境为 Windows 11 x64；Linux 的 `SO_REUSEPORT` 路径已实现但未运行。
@@ -138,9 +141,9 @@ go run ./cmd/cli -alias "Go Device 2" -port 53318 `
 主要参数：
 
 - `-https=false`：使用明文 HTTP 注册服务并公告 `http`。
-- `-json`：每个设备事件输出一行 JSON。
+- `-json`：每个设备事件输出一行 JSON；事件为 `discovered`、`updated` 或 `removed`。
 - `-debug`：输出组播加入、收到公告、注册成功等诊断日志。
-- `-announce-interval`：非零时周期性重发公告；默认只在启动时发送。
+- `-announce-interval`：周期性重发公告，默认 30 秒；0 表示只在启动时发送，并禁用设备过期。
 - `-identity`：证书目录。同机多实例必须不同。
 
 测试覆盖和当前结果见[验证记录](verification.md)。其中包含同一台 Windows 主机上两个实例通过 HTTP、HTTPS 和混合协议完成组播公告、注册和去重的集成测试。

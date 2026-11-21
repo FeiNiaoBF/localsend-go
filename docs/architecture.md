@@ -29,7 +29,7 @@ flowchart LR
 | --- | --- | --- |
 | `cmd/cli` | 解析参数、启动 app、打印设备与发送事件 | 协议细节、会话生命周期 |
 | `internal/app` | 组合身份、监听端口、路由、启动与关停；对外提供发现、发送入口 | wire 校验、文件写入策略 |
-| `internal/discovery` | 组播 socket、公告、注册客户端与服务端、设备表 | 上传会话、文件落盘 |
+| `internal/discovery` | 组播 socket、公告、注册客户端与服务端、设备表和过期/Removed 事件 | 上传会话、文件落盘 |
 | `internal/transfer` | 接收会话、Token、临时文件、校验、清理；发送端目标预检与上传 | 发现、TLS 身份生成 |
 | `internal/httpserver` | TCP 监听、TLS 包装、连接限制、HTTP 生命周期 | 路由内容、业务授权 |
 | `internal/security` | 自签名身份生成/加载、指纹、TLS 策略、证书校验 | 设备表、传输状态 |

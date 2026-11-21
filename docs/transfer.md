@@ -49,7 +49,25 @@ go run ./cmd/cli -alias "Go Device" `
 
 发布顺序和替代方案见[决策 0002](decisions/0002-upload-publish-order.md)。
 
-## 4. 资源上限
+## 4. 接收事件与快照
+
+接收端通过 `Service.ReceiveEvents()` 提供事件流，通过 `Service.Sessions()` 提供权威快照。app 层对应暴露 `App.ReceiveEvents()` 和 `App.Sessions()`；CLI 不新增参数，也不打印这些事件，现有日志和 `-accept` 行为不变。
+
+| 事件状态 | 含义 |
+| --- | --- |
+| `accepted` | `prepare-upload` 已建立会话；包含 session ID、发送方 alias/fingerprint |
+| `file-started` | 某个文件开始写入 |
+| `file-progress` | 进度；每 250ms 或 1 MiB 最多一次 |
+| `file-done` | 文件已校验并发布，带最终路径 |
+| `failed` | 文件失败，带文件信息和错误 |
+| `session-done` | 所有文件到达终态且没有活动上传 |
+| `cancelled` | 会话被发送方取消、过期或服务关闭 |
+
+事件通道容量 64；发送是非阻塞的，通道满时事件会丢弃。**`Sessions()` 才是权威状态**：UI 重连或事件丢失后必须读取快照校正。快照包含活动会话和最近完成、尚未过期的会话；取消的会话立即移除，已完成会话保留到现有会话 TTL 过期。文件状态为 `pending`、`uploading`、`done` 或 `failed`，文件列表按文件 ID 稳定排序。
+
+事件不改变接收授权：仍由 `-receive-dir` 和 `-accept` 决定是否接收，不新增逐次确认、PIN 或 UI。
+
+## 5. 资源上限
 
 | 项目 | 默认值 |
 | --- | --- |
@@ -64,7 +82,7 @@ go run ./cmd/cli -alias "Go Device" `
 
 这些是资源预算，不是协议规定；具体数值集中在 `internal/transfer/service.go` 和 `handlers.go`。1 TiB 只作为防止荒谬声明的 sanity 上限，不保证磁盘一定能容纳。
 
-## 5. HTTPS 与信任
+## 6. HTTPS 与信任
 
 - 服务端 TLS 仍使用 `security.ServerTLSConfig`：要求客户端证书，但不在握手阶段建立 CA 信任链。
 - `prepare-upload` 在 HTTPS 下调用 `security.VerifySelfSigned` 并要求证书当前有效；失败返回 403。
@@ -73,19 +91,19 @@ go run ./cmd/cli -alias "Go Device" `
 
 信任取舍见[决策 0001](decisions/0001-tls-trust-boundaries.md)。
 
-## 6. 明确限制
+## 7. 明确限制
 
 - **无 PIN。** 接收方不设置 PIN；发送方要求 PIN 的场景不在范围内。
 - **无部分接受。** `prepare-upload` 要么接受全部文件，要么整体拒绝。
 - **无断点续传和重试语义。** 失败文件标记为 failed，重复上传返回 409；发送方需要重新协商会话。
-- **无接收进度事件。** 核心只记录日志；UI 事件和逐文件进度留到桌面阶段。
+- **CLI 不输出接收事件。** 核心已提供 `ReceiveEvents()`/`Sessions()`，但 CLI 仍只打印接收日志；UI 接入后再消费事件。
 - **进程崩溃可能遗留临时文件。** 正常退出、取消和过期会清理；强制终止或断电后不会在下次启动时自动清扫 `.localsend-*.part`。
 - **跨进程同名文件竞态。** 进程内用互斥锁选择不冲突的名称；两个进程写同一目录仍可能竞争，最终 rename 由操作系统决定。
 - **Windows 保留名。** `CON`、`NUL` 等名称可能在上传发布时被操作系统拒绝，当前不预先拦截。
 - **官方客户端核心互通已验证。** LocalSend 1.18.2 GUI/CLI 的接收路径已实际通过；PIN、错误注入和平台矩阵未覆盖。
 - **未验证 Linux 实机。** 当前实测环境为 Windows 11 x64。
 
-## 7. 运行与验证
+## 8. 运行与验证
 
 运行接收端：
 
@@ -94,11 +112,11 @@ go run ./cmd/cli -alias "Go Device" `
   -receive-dir "$env:TEMP\localsend-received" -accept
 ```
 
-测试覆盖和当前结果见[验证记录](verification.md)。其中包含会话协商、拒绝、空文件、2 MiB 流式文件、SHA-256 不符、大小不符、错误 Token、错误 IP、重复上传、取消、过期、路径穿越、同名文件后缀和临时文件清理。
+测试覆盖和当前结果见[验证记录](verification.md)。其中包含会话协商、拒绝、空文件、2 MiB 流式文件、SHA-256 不符、大小不符、错误 Token、错误 IP、重复上传、取消、过期、路径穿越、同名文件后缀、临时文件清理，以及接收事件顺序和快照。
 
 未覆盖：PIN、官方错误注入、Linux 实机、并发多文件压力。官方 LocalSend 1.18.2 的 GUI/CLI 接收路径已实际通过。
 
-## 8. 实现决策
+## 9. 实现决策
 
 - 先写临时文件，校验后再 rename；不在校验前让文件出现在目标名称上。
 - 会话绑定 IP 和 Token，避免同一局域网内其他主机复用会话字串。

@@ -115,7 +115,7 @@ sequenceDiagram
 - **组播不保证可达。** VLAN、AP isolation、VPN、Windows 防火墙和虚拟网卡都可能阻止组播或注册 TCP。TTL=1 限制了跨路由。
 - **未实现设备过期。** 设备在进程生命周期内保留；没有定期清理或离线检测。
 - **网络变化后需重启。** 进程启动后不会监听接口/地址变化；切换 Wi-Fi、VPN 或休眠恢复后应重新启动发现服务。
-- **未验证官方客户端互通。** 只运行了 Go 与 Go 的真实 UDP/TCP/TLS 互通；未运行 LocalSend 1.18.2。
+- **官方客户端核心互通已验证。** LocalSend 1.18.2 GUI/CLI 与 Go 的双向发现和注册已实际通过；PIN、错误注入和平台矩阵未覆盖，见[验证记录](verification.md)。
 - **未验证 Linux。** 当前实测环境为 Windows 11 x64；Linux 的 `SO_REUSEPORT` 路径已实现但未运行。
 - **同机多实例必须使用不同身份目录。** 否则它们共享同一 fingerprint，会被对方当作自身消息忽略。
 
@@ -145,7 +145,7 @@ go run ./cmd/cli -alias "Go Device 2" -port 53318 `
 
 测试覆盖和当前结果见[验证记录](verification.md)。其中包含同一台 Windows 主机上两个实例通过 HTTP、HTTPS 和混合协议完成组播公告、注册和去重的集成测试。
 
-未执行：官方 LocalSend 1.18.2 互通、Linux 实机、跨 VLAN/VPN、防火墙启用场景、官方客户端文件传输。
+已执行：官方 LocalSend 1.18.2 双向发现和核心文件传输。未执行：Linux 实机、跨 VLAN/VPN、完整防火墙矩阵、PIN。
 
 ## 8. 实现决策
 

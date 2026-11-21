@@ -2,7 +2,7 @@
 
 用 Go 独立实现兼容 LocalSend 的局域网文件传输客户端，桌面端计划通过 MyGo 提供。当前提供可运行的设备发现、文件接收和文件发送 CLI；桌面 UI 尚未实现。LocalSend 名称仅用于说明兼容目标；本项目与 LocalSend 官方项目无隶属或背书关系。
 
-协议目标锁定 LocalSend Protocol v2.2，wire `version` 发送 `"2.2"`。官方客户端互通尚未运行；单元测试和 Go 对 Go 测试不能证明与官方客户端兼容。
+协议目标锁定 LocalSend Protocol v2.2，wire `version` 发送 `"2.2"`。LocalSend 1.18.2 的核心双向互通已实际验证；PIN、官方错误注入和 Linux/macOS/跨 VLAN 仍未覆盖。结果和范围见[验证记录](docs/verification.md)与[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
 
 ## 适用边界
 
@@ -19,9 +19,9 @@
 | 文件接收 | 已实现 | `prepare-upload` / `upload` / `cancel`；流式写入临时文件，校验后发布；Go 对 Go 验证 |
 | 文件发送 | 已实现 | alias、fingerprint 或显式 URL；HTTPS 固定证书指纹；顺序上传；Go 对 Go 验证 |
 | 桌面 UI | 未实现 | 计划通过 MyGo 接入 |
-| 官方客户端互通 | 未验证 | 目标客户端固定为 LocalSend 1.18.2 |
+| 官方客户端互通 | 核心已验证 | 目标客户端固定为 LocalSend 1.18.2；双向发现、双向文件、空/100 MiB、拒绝、取消已实测；PIN 和错误注入未覆盖 |
 
-尚未实现：PIN 授权、部分接受、并行发送、断点续传、接收进度事件、IPv6 组播、legacy 子网扫描、设备过期、网络变化后的自动恢复。
+尚未实现：PIN 授权、部分接受、并行发送、断点续传、接收进度事件、IPv6 组播、legacy 子网扫描、设备过期、网络变化后的自动恢复。完整官方矩阵的暂缓项见[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
 
 ## 快速开始
 

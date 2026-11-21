@@ -32,7 +32,7 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 | 安全 | 自签名校验、指纹匹配与不匹配、过期证书、CA 签发证书拒绝、真实 mTLS 握手客户端证书出示 | 真实中间人、证书轮换流程、UI 信任确认 |
 | CLI | 2026-11-21 官方 GUI 发送 1 KiB、官方 CLI 发送空文件/100 MiB/拒绝/取消/HTTP 混合协议均通过；2026-11-19 默认 discover、`send` 显式 HTTPS URL 和 alias 对官方 CLI 小文件发送通过 | Linux 终端、PIN、官方错误矩阵 |
 
-## 4. 官方互通 S6 结果
+## 4. 官方互通 S6 结果与结项
 
 **环境：** Windows 11 x64；LocalSend 1.18.2+64 GUI 与 `LocalSend-CLI-1.18.2-windows-x86-64.exe` 均已安装，CLI SHA-256 与 release 资产一致；官方 GUI/CLI 与 Go CLI 同机测试，官方 GUI TLS 端口 53317，官方 CLI 使用 53318；Go 在 HTTPS 场景使用 `-port 0`（基线实际 59457，拒绝 55228，取消 55561），HTTP 混合场景实际 56410；组播 `224.0.0.167:53317`。Windows Firewall 最初对 `localsend-go.exe` 建立 TCP/UDP 入站 Block 规则；在 Windows Security 允许 Private/Public 入站后，官方客户端可发现并发送。
 
@@ -53,15 +53,17 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 
 过程记录：官方 CLI 的 `-f` 模式会先打开设备列表，列表中按 `Enter` 选择设备，数字键在列表打开时无效；早期发送 `D` 会关闭列表并退出，因此未产生 prepare。改用 `Enter` 后空文件和 100 MiB 均通过。官方 GUI 小文件基线独立通过，官方 CLI 矩阵不作为 GUI 结论。拒绝测试使用未加 `-accept` 的 GoReceiver，官方 CLI 显示 `Declined`；取消测试在 2 GiB 传输约 0.5 s 后发送 Ctrl+C，Go 日志记录 session cancelled，接收目录无残留。Go 的 `DiscoveryClientTLSConfig` / `PinnedClientTLSConfig` 原先只依赖 `Certificates`，官方服务端返回 `tls: certificate required`；显式设置 `GetClientCertificate` 后 `/info` 恢复 200，Go→官方发送通过。修复后补充了真实 mTLS 握手测试，重跑 `go test ./... -count=1` 为 119 passed。同一主机上 Windows Firewall 最初拦截 `localsend-go.exe` 的 TCP/UDP 入站；允许 Private/Public 后小文件接收通过。
 
-剩余官方验收项：
+### S6 结项与暂缓项
 
-- 错误 Token、错误 SHA-256 的官方矩阵。
-- 接收失败不会留下看似完整的目标文件；目前拒绝和取消已验证无残留。
-- PIN：当前不实现，官方 PIN 场景不能计为通过。
+S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-official-interop-scope.md)：
+
+- 已完成：双向发现、双向文件传输、空文件、100 MiB、拒绝、取消、HTTP 混合协议。
+- 移到 S8：PIN；当前 Go 不支持，官方 PIN 场景不能计为通过。
+- 移到 S9：官方错误 Token/SHA-256 注入；Go 单元/集成测试已覆盖错误路径。
+- 移到 S10：Linux/macOS 实机、跨 VLAN/VPN、完整防火墙矩阵。
 - HTTP 混合协议已通过但无身份验证；不要把该结果外推为 HTTPS 身份保证。
-- 记录官方设置、网络和未覆盖原因。
 
-单元测试和 Go 对 Go 集成测试不能替代这些项目。
+单元测试和 Go 对 Go 集成测试不能替代官方互通证据。
 
 ## 5. 记录规则
 

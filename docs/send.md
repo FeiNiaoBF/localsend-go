@@ -2,7 +2,7 @@
 
 **实现日期：** 2026-11-16  
 **协议依据：** [LocalSend Protocol v2.2](protocol.md)（Upload API，发送端）  
-**范围：** 目标解析、HTTPS 指纹固定、`prepare-upload`、`upload`、`cancel`。不包含 PIN、并行上传、断点续传、目录递归和官方客户端互通验证。  
+**范围：** 目标解析、HTTPS 指纹固定、`prepare-upload`、`upload`、`cancel`。不包含 PIN、并行上传、断点续传、目录递归；官方核心互通结果见[验证记录](verification.md)。  
 **相关：** [架构说明](architecture.md) · [验证记录](verification.md)
 
 ## 1. 流程
@@ -91,10 +91,10 @@ go run ./cmd/cli send -to https://192.168.1.20:53317 `
 - 不支持目录递归、空文件列表或发送文本消息。
 - 文件在 prepare 后、上传前被修改时会在上传前被大小/修改时间检查拦下；同大小且同一修改时间的内容变化仍可能由接收端 checksum 发现。
 - 发送端仍启动完整的 app（HTTP server + discovery）；`send` 默认 `-port 0`，避免同机接收端占用默认端口，也可显式指定端口。
-- 官方 LocalSend 1.18.2 互通尚未运行；当前只覆盖 Go 对 Go。
+- 官方 LocalSend 1.18.2 核心发送路径已验证；PIN、官方错误注入和平台矩阵未覆盖，见[验证记录](verification.md)。
 
 ## 7. 验证
 
 测试覆盖和当前结果见[验证记录](verification.md)。发送路径覆盖固定 TLS、多文件、2 MiB 文件、`Content-Length`、进度/完成事件、`prepare-upload` 的 200/204/401/403/409/429/500、422 后取消、部分 Token 拒绝、预检回退、错误指纹在 prepare 前失败，以及 Go 对 Go HTTPS 上传。
 
-未验证：官方 LocalSend 1.18.2、Linux 实机、PIN、并行上传、断点续传、总上传超时。
+未验证：PIN、官方错误注入、Linux 实机、并行上传、断点续传、总上传超时。官方 LocalSend 1.18.2 的显式 URL/alias 小文件发送已实际通过。

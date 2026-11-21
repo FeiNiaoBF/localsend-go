@@ -57,13 +57,17 @@ type Config struct {
 // Event and Device are aliases so consumers can use app without importing
 // discovery for the read model.
 type (
-	Event      = discovery.Event
-	Device     = discovery.Device
-	Target     = transfer.Target
-	Address    = transfer.Address
-	SendEvent  = transfer.SendEvent
-	SendResult = transfer.SendResult
-	SendState  = transfer.SendState
+	Event          = discovery.Event
+	Device         = discovery.Device
+	Target         = transfer.Target
+	Address        = transfer.Address
+	SendEvent      = transfer.SendEvent
+	SendResult     = transfer.SendResult
+	SendState      = transfer.SendState
+	ReceiveEvent   = transfer.ReceiveEvent
+	ReceiveFile    = transfer.ReceiveFile
+	ReceiveSession = transfer.ReceiveSession
+	ReceiveState   = transfer.ReceiveState
 )
 
 const (
@@ -73,6 +77,19 @@ const (
 	SendCompleted = transfer.SendCompleted
 	SendCancelled = transfer.SendCancelled
 	SendFailed    = transfer.SendFailed
+
+	ReceiveAccepted     = transfer.ReceiveAccepted
+	ReceiveFileStarted  = transfer.ReceiveFileStarted
+	ReceiveFileProgress = transfer.ReceiveFileProgress
+	ReceiveFileDone     = transfer.ReceiveFileDone
+	ReceiveFailed       = transfer.ReceiveFailed
+	ReceiveSessionDone  = transfer.ReceiveSessionDone
+	ReceiveCancelled    = transfer.ReceiveCancelled
+
+	ReceiveFilePending   = transfer.ReceiveFilePending
+	ReceiveFileUploading = transfer.ReceiveFileUploading
+	ReceiveFileDoneState = transfer.ReceiveFileDoneState
+	ReceiveFileFailed    = transfer.ReceiveFileFailed
 )
 
 // App owns the HTTP server, discovery, receive transfer, and their coordinated
@@ -280,6 +297,25 @@ func (a *App) Events() <-chan Event {
 // Devices returns the current discovered devices.
 func (a *App) Devices() []Device {
 	return a.discovery.Devices()
+}
+
+// ReceiveEvents returns receive-side events. It returns nil when receiving is
+// disabled; a nil channel blocks forever, so UI code should check it.
+func (a *App) ReceiveEvents() <-chan ReceiveEvent {
+	if a.transfer == nil {
+		return nil
+	}
+	return a.transfer.ReceiveEvents()
+}
+
+// Sessions returns receive sessions, including recently completed sessions
+// until their TTL expires. It returns an empty slice when receiving is
+// disabled.
+func (a *App) Sessions() []ReceiveSession {
+	if a.transfer == nil {
+		return []ReceiveSession{}
+	}
+	return a.transfer.Sessions()
 }
 
 // Info returns this device's announced information.

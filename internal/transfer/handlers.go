@@ -72,7 +72,7 @@ func (s *Service) handlePrepareUpload(w http.ResponseWriter, r *http.Request) {
 		senderKey = ip.String()
 	}
 
-	sess, err := s.createSession(ip, senderKey, request.Info.Alias, request.Files)
+	sess, err := s.createSession(ip, senderKey, fingerprint, request.Info.Alias, request.Files)
 	switch {
 	case errors.Is(err, errSessionActive):
 		http.Error(w, "another session is active", http.StatusConflict)
@@ -95,6 +95,7 @@ func (s *Service) handlePrepareUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	sess.mu.Unlock()
 
+	s.emitSessionReceive(sess, ReceiveAccepted)
 	s.log.Info("Transfer accepted",
 		"session", sess.id,
 		"sender", request.Info.Alias,
@@ -147,15 +148,29 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "file is not awaiting upload", http.StatusConflict)
 		return
 	}
+	total := int64(meta.Size)
+	s.emitReceive(ReceiveEvent{
+		State:             ReceiveFileStarted,
+		SessionID:         sess.id,
+		SenderAlias:       sess.alias,
+		SenderFingerprint: sess.senderFingerprint,
+		FileID:            fileID,
+		FileName:          meta.FileName,
+		Total:             total,
+	})
 	defer func() {
-		if sess.endUpload() == 0 {
+		remaining, done := sess.endUpload()
+		if done {
+			s.emitSessionReceive(sess, ReceiveSessionDone)
+		}
+		if remaining == 0 {
 			s.removeSenderSession(sess)
 		}
 	}()
 
 	temp, err := os.CreateTemp(s.dir, ".localsend-*.part")
 	if err != nil {
-		sess.fail(fileID)
+		s.failReceiveFile(sess, fileID, meta.FileName, fmt.Errorf("create temporary file: %w", err))
 		http.Error(w, "could not create temporary file", http.StatusInternalServerError)
 		return
 	}
@@ -171,7 +186,7 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	if err := temp.Chmod(0o644); err != nil {
-		sess.fail(fileID)
+		s.failReceiveFile(sess, fileID, meta.FileName, fmt.Errorf("prepare temporary file: %w", err))
 		http.Error(w, "could not prepare temporary file", http.StatusInternalServerError)
 		return
 	}
@@ -186,9 +201,26 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	hasher := sha256.New()
-	written, copyErr := io.Copy(io.MultiWriter(temp, hasher), io.LimitReader(body, int64(meta.Size)+1))
+	progress := &receiveProgressWriter{
+		writer: io.MultiWriter(temp, hasher),
+		total:  total,
+		emit: func(bytes int64) {
+			sess.setProgress(fileID, bytes)
+			s.emitReceive(ReceiveEvent{
+				State:             ReceiveFileProgress,
+				SessionID:         sess.id,
+				SenderAlias:       sess.alias,
+				SenderFingerprint: sess.senderFingerprint,
+				FileID:            fileID,
+				FileName:          meta.FileName,
+				Bytes:             bytes,
+				Total:             total,
+			})
+		},
+	}
+	written, copyErr := io.Copy(progress, io.LimitReader(body, int64(meta.Size)+1))
 	if copyErr != nil {
-		sess.fail(fileID)
+		s.failReceiveFile(sess, fileID, meta.FileName, fmt.Errorf("receive file: %w", copyErr))
 		if sess.ctx.Err() != nil {
 			http.Error(w, "session was cancelled", http.StatusConflict)
 			return
@@ -197,14 +229,14 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if written != int64(meta.Size) {
-		sess.fail(fileID)
+		s.failReceiveFile(sess, fileID, meta.FileName, fmt.Errorf("file size %d does not match metadata %d", written, meta.Size))
 		http.Error(w, "file size does not match metadata", http.StatusBadRequest)
 		return
 	}
 	if meta.SHA256 != "" {
 		actual := hex.EncodeToString(hasher.Sum(nil))
 		if !strings.EqualFold(actual, meta.SHA256) {
-			sess.fail(fileID)
+			s.failReceiveFile(sess, fileID, meta.FileName, fmt.Errorf("checksum mismatch"))
 			http.Error(w, "checksum mismatch", http.StatusUnprocessableEntity)
 			return
 		}
@@ -212,29 +244,40 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 	// A cancel request may arrive after the last read but before the rename.
 	// Do not publish a file the sender has already abandoned.
 	if sess.ctx.Err() != nil {
-		sess.fail(fileID)
+		s.failReceiveFile(sess, fileID, meta.FileName, fmt.Errorf("session was cancelled"))
 		http.Error(w, "session was cancelled", http.StatusConflict)
 		return
 	}
 	if err := temp.Sync(); err != nil {
-		sess.fail(fileID)
+		s.failReceiveFile(sess, fileID, meta.FileName, fmt.Errorf("flush file: %w", err))
 		http.Error(w, "could not flush file", http.StatusInternalServerError)
 		return
 	}
 	if err := temp.Close(); err != nil {
-		sess.fail(fileID)
+		s.failReceiveFile(sess, fileID, meta.FileName, fmt.Errorf("close file: %w", err))
 		http.Error(w, "could not close file", http.StatusInternalServerError)
 		return
 	}
 
 	finalPath, err := s.publish(tempPath, meta.FileName)
 	if err != nil {
-		sess.fail(fileID)
+		s.failReceiveFile(sess, fileID, meta.FileName, fmt.Errorf("publish file: %w", err))
 		http.Error(w, "could not publish file", http.StatusInternalServerError)
 		return
 	}
 	published = true
 	sess.complete(fileID, finalPath, meta.Size)
+	s.emitReceive(ReceiveEvent{
+		State:             ReceiveFileDone,
+		SessionID:         sess.id,
+		SenderAlias:       sess.alias,
+		SenderFingerprint: sess.senderFingerprint,
+		FileID:            fileID,
+		FileName:          meta.FileName,
+		Bytes:             total,
+		Total:             total,
+		Path:              finalPath,
+	})
 
 	s.log.Info("File received",
 		"session", sessionID,
@@ -252,7 +295,9 @@ func (s *Service) handleCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if sess := s.removeSession(sessionID); sess != nil {
-		sess.cancelSession()
+		if sess.cancelSession(errors.New("cancelled by sender")) {
+			s.emitSessionReceive(sess, ReceiveCancelled)
+		}
 		sess.cleanupTemps()
 		s.log.Info("Transfer session cancelled", "session", sessionID)
 	}

@@ -30,26 +30,30 @@ type sessionFile struct {
 	tempPath  string
 	finalPath string
 	received  uint64
+	err       error
 }
 
 type session struct {
-	id           string
-	senderKey    string
-	senderIP     netip.Addr
-	alias        string
-	createdAt    time.Time
-	lastActivity time.Time
-	ctx          context.Context
-	cancel       context.CancelFunc
+	id                string
+	senderKey         string
+	senderFingerprint string
+	senderIP          netip.Addr
+	alias             string
+	createdAt         time.Time
+	lastActivity      time.Time
+	ctx               context.Context
+	cancel            context.CancelFunc
 
 	mu        sync.Mutex
 	files     map[string]*sessionFile
 	remaining int
 	active    int
 	canceled  bool
+	state     ReceiveState
+	stateErr  error
 }
 
-func newSession(senderIP netip.Addr, senderKey, alias string, files map[string]v2.FileMetadata) (*session, error) {
+func newSession(senderIP netip.Addr, senderKey, senderFingerprint, alias string, files map[string]v2.FileMetadata) (*session, error) {
 	id, err := randomHex(16)
 	if err != nil {
 		return nil, fmt.Errorf("generate session id: %w", err)
@@ -57,16 +61,18 @@ func newSession(senderIP netip.Addr, senderKey, alias string, files map[string]v
 	now := time.Now()
 	ctx, cancel := context.WithCancel(context.Background())
 	result := &session{
-		id:           id,
-		senderKey:    senderKey,
-		senderIP:     senderIP,
-		alias:        alias,
-		createdAt:    now,
-		lastActivity: now,
-		ctx:          ctx,
-		cancel:       cancel,
-		files:        make(map[string]*sessionFile, len(files)),
-		remaining:    len(files),
+		id:                id,
+		senderKey:         senderKey,
+		senderFingerprint: senderFingerprint,
+		senderIP:          senderIP,
+		alias:             alias,
+		createdAt:         now,
+		lastActivity:      now,
+		ctx:               ctx,
+		cancel:            cancel,
+		files:             make(map[string]*sessionFile, len(files)),
+		remaining:         len(files),
+		state:             ReceiveAccepted,
 	}
 	for fileID, meta := range files {
 		token, err := randomHex(32)
@@ -127,9 +133,25 @@ func (s *session) beginUpload(fileID string) (v2.FileMetadata, bool) {
 		return v2.FileMetadata{}, false
 	}
 	file.state = fileUploading
+	file.err = nil
+	file.received = 0
 	s.active++
 	s.lastActivity = time.Now()
 	return file.meta, true
+}
+
+func (s *session) setProgress(fileID string, received int64) {
+	if received < 0 {
+		received = 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	file, ok := s.files[fileID]
+	if !ok || file.state != fileUploading {
+		return
+	}
+	file.received = uint64(received)
+	s.lastActivity = time.Now()
 }
 
 func (s *session) setTemp(fileID, path string) {
@@ -153,34 +175,49 @@ func (s *session) complete(fileID, finalPath string, received uint64) {
 	}
 }
 
-func (s *session) fail(fileID string) {
+func (s *session) fail(fileID string, err error) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if file, ok := s.files[fileID]; ok && file.state == fileUploading {
-		file.state = fileFailed
-		file.tempPath = ""
-		s.remaining--
-		s.lastActivity = time.Now()
+	file, ok := s.files[fileID]
+	if !ok || file.state != fileUploading {
+		return false
 	}
+	file.state = fileFailed
+	file.err = err
+	file.tempPath = ""
+	s.remaining--
+	s.lastActivity = time.Now()
+	return true
 }
 
 // endUpload releases the upload slot and reports how many files are still
 // pending. A zero result means the sender may start a new session.
-func (s *session) endUpload() int {
+func (s *session) endUpload() (remaining int, done bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.active > 0 {
 		s.active--
 	}
 	s.lastActivity = time.Now()
-	return s.remaining
+	if s.remaining == 0 && s.active == 0 && !s.canceled && s.state != ReceiveSessionDone {
+		s.state = ReceiveSessionDone
+		return 0, true
+	}
+	return s.remaining, false
 }
 
-func (s *session) cancelSession() {
+func (s *session) cancelSession(reason error) bool {
 	s.mu.Lock()
+	if s.canceled || s.state == ReceiveSessionDone {
+		s.mu.Unlock()
+		return false
+	}
 	s.canceled = true
+	s.state = ReceiveCancelled
+	s.stateErr = reason
 	s.mu.Unlock()
 	s.cancel()
+	return true
 }
 
 func (s *session) cleanupTemps() {

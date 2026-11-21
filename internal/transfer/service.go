@@ -62,6 +62,10 @@ type Service struct {
 	bySender map[string]*session
 	closed   bool
 
+	events       chan ReceiveEvent
+	emitMu       sync.Mutex
+	eventsClosed bool
+
 	uploadSem chan struct{}
 	publishMu sync.Mutex
 	done      chan struct{}
@@ -113,6 +117,7 @@ func New(cfg Config) (*Service, error) {
 		dir:       dir,
 		sessions:  make(map[string]*session),
 		bySender:  make(map[string]*session),
+		events:    make(chan ReceiveEvent, 64),
 		uploadSem: make(chan struct{}, maxConcurrentUploads),
 		done:      make(chan struct{}),
 	}, nil
@@ -158,9 +163,12 @@ func (s *Service) Close() {
 
 		close(s.done)
 		for _, sess := range sessions {
-			sess.cancelSession()
+			if sess.cancelSession(errClosed) {
+				s.emitSessionReceive(sess, ReceiveCancelled)
+			}
 			sess.cleanupTemps()
 		}
+		s.closeReceiveEvents()
 	})
 }
 
@@ -195,7 +203,9 @@ func (s *Service) expire(now time.Time) {
 	s.mu.Unlock()
 
 	for _, sess := range expired {
-		sess.cancelSession()
+		if sess.cancelSession(fmt.Errorf("session expired")) {
+			s.emitSessionReceive(sess, ReceiveCancelled)
+		}
 		sess.cleanupTemps()
 		s.log.Debug("Transfer session expired", "session", sess.id)
 	}
@@ -219,8 +229,8 @@ func (s *Service) session(id string) *session {
 	return s.sessions[id]
 }
 
-func (s *Service) createSession(ip netip.Addr, senderKey, alias string, files map[string]v2.FileMetadata) (*session, error) {
-	sess, err := newSession(ip, senderKey, alias, files)
+func (s *Service) createSession(ip netip.Addr, senderKey, senderFingerprint, alias string, files map[string]v2.FileMetadata) (*session, error) {
+	sess, err := newSession(ip, senderKey, senderFingerprint, alias, files)
 	if err != nil {
 		return nil, err
 	}

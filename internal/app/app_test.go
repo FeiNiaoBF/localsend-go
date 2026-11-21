@@ -222,6 +222,138 @@ func TestAppReceivesFile(t *testing.T) {
 	}
 }
 
+func TestAppReceiveEventsAndSessions(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multicast integration test")
+	}
+	requireMulticastInterface(t)
+
+	receiveDir := t.TempDir()
+	application := newTestReceiveApp(t, receiveDir)
+	events := application.ReceiveEvents()
+	ctx, cancel := context.WithCancel(context.Background())
+	runErr := make(chan error, 1)
+	go func() { runErr <- application.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		waitAppStop(t, runErr)
+	})
+
+	base := fmt.Sprintf("http://127.0.0.1:%d", application.Port())
+	waitForHTTP(t, base+v2.InfoPath)
+
+	content := []byte("receive events")
+	prepare, err := json.Marshal(v2.PrepareUploadRequest{
+		Info: v2.DeviceInfo{
+			Alias:       "sender",
+			Version:     v2.Version,
+			DeviceType:  v2.DeviceHeadless,
+			Fingerprint: "sender-fingerprint",
+			Port:        53317,
+			Protocol:    v2.ProtocolHTTP,
+		},
+		Files: map[string]v2.FileMetadata{
+			"file": {ID: "file", FileName: "events.txt", Size: uint64(len(content))},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.Post(base+v2.PrepareUploadPath, "application/json", bytes.NewReader(prepare))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("prepare status = %d", response.StatusCode)
+	}
+	var prepared v2.PrepareUploadResponse
+	if err := json.NewDecoder(response.Body).Decode(&prepared); err != nil {
+		t.Fatal(err)
+	}
+	accepted := waitAppReceiveState(t, events, ReceiveAccepted)
+	if accepted.SessionID != prepared.SessionID || accepted.SenderFingerprint != "sender-fingerprint" {
+		t.Fatalf("unexpected accepted event: %#v", accepted)
+	}
+
+	query := url.Values{}
+	query.Set("sessionId", prepared.SessionID)
+	query.Set("fileId", "file")
+	query.Set("token", prepared.Files["file"])
+	upload, err := http.Post(base+v2.UploadPath+"?"+query.Encode(), "application/octet-stream", bytes.NewReader(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upload.Body.Close()
+	if upload.StatusCode != http.StatusOK {
+		t.Fatalf("upload status = %d", upload.StatusCode)
+	}
+
+	states := make([]ReceiveState, 0)
+	for {
+		event := waitAppReceiveEvent(t, events)
+		states = append(states, event.State)
+		if event.State == ReceiveSessionDone {
+			break
+		}
+	}
+	for _, state := range []ReceiveState{ReceiveFileStarted, ReceiveFileProgress, ReceiveFileDone, ReceiveSessionDone} {
+		if !containsAppState(states, state) {
+			t.Fatalf("events = %v, missing %s", states, state)
+		}
+	}
+
+	sessions := application.Sessions()
+	if len(sessions) != 1 || sessions[0].State != ReceiveSessionDone || len(sessions[0].Files) != 1 {
+		t.Fatalf("unexpected sessions: %#v", sessions)
+	}
+	file := sessions[0].Files[0]
+	if file.State != ReceiveFileDoneState || file.Bytes != int64(len(content)) || file.Path != filepath.Join(receiveDir, "events.txt") {
+		t.Fatalf("unexpected file snapshot: %#v", file)
+	}
+}
+
+func waitAppReceiveState(t *testing.T, events <-chan ReceiveEvent, state ReceiveState) ReceiveEvent {
+	t.Helper()
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case event, ok := <-events:
+			if !ok {
+				t.Fatalf("receive event channel closed while waiting for %s", state)
+			}
+			if event.State == state {
+				return event
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for receive state %s", state)
+		}
+	}
+}
+
+func waitAppReceiveEvent(t *testing.T, events <-chan ReceiveEvent) ReceiveEvent {
+	t.Helper()
+	select {
+	case event, ok := <-events:
+		if !ok {
+			t.Fatal("receive event channel closed")
+		}
+		return event
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for receive event")
+		return ReceiveEvent{}
+	}
+}
+
+func containsAppState(states []ReceiveState, want ReceiveState) bool {
+	for _, state := range states {
+		if state == want {
+			return true
+		}
+	}
+	return false
+}
+
 func waitForHTTP(t *testing.T, target string) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)

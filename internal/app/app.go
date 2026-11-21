@@ -86,11 +86,19 @@ const (
 	ReceiveSessionDone  = transfer.ReceiveSessionDone
 	ReceiveCancelled    = transfer.ReceiveCancelled
 
-	ReceiveFilePending   = transfer.ReceiveFilePending
-	ReceiveFileUploading = transfer.ReceiveFileUploading
-	ReceiveFileDoneState = transfer.ReceiveFileDoneState
-	ReceiveFileFailed    = transfer.ReceiveFileFailed
+	ReceiveFileStatePending   = transfer.ReceiveFileStatePending
+	ReceiveFileStateUploading = transfer.ReceiveFileStateUploading
+	ReceiveFileStateDone      = transfer.ReceiveFileStateDone
+	ReceiveFileStateFailed    = transfer.ReceiveFileStateFailed
 )
+
+// disabledReceiveEvents is closed so consumers can select on it without
+// special-casing a nil channel when receiving is disabled.
+var disabledReceiveEvents = func() <-chan ReceiveEvent {
+	ch := make(chan ReceiveEvent)
+	close(ch)
+	return ch
+}()
 
 // App owns the HTTP server, discovery, receive transfer, and their coordinated
 // lifecycle.
@@ -299,11 +307,12 @@ func (a *App) Devices() []Device {
 	return a.discovery.Devices()
 }
 
-// ReceiveEvents returns receive-side events. It returns nil when receiving is
-// disabled; a nil channel blocks forever, so UI code should check it.
+// ReceiveEvents returns receive-side events. When receiving is disabled it
+// returns an already closed channel, so a select receives immediately instead
+// of blocking forever.
 func (a *App) ReceiveEvents() <-chan ReceiveEvent {
 	if a.transfer == nil {
-		return nil
+		return disabledReceiveEvents
 	}
 	return a.transfer.ReceiveEvents()
 }

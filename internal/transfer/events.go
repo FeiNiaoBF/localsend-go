@@ -39,10 +39,10 @@ type ReceiveEvent struct {
 type ReceiveFileState string
 
 const (
-	ReceiveFilePending   ReceiveFileState = "pending"
-	ReceiveFileUploading ReceiveFileState = "uploading"
-	ReceiveFileDoneState ReceiveFileState = "done"
-	ReceiveFileFailed    ReceiveFileState = "failed"
+	ReceiveFileStatePending   ReceiveFileState = "pending"
+	ReceiveFileStateUploading ReceiveFileState = "uploading"
+	ReceiveFileStateDone      ReceiveFileState = "done"
+	ReceiveFileStateFailed    ReceiveFileState = "failed"
 )
 
 // ReceiveFile is one file entry in a receive session snapshot.
@@ -109,7 +109,6 @@ func (s *Service) failReceiveFile(sess *session, fileID, name string, err error)
 // writer as a single stream so progress counts bytes only once.
 type receiveProgressWriter struct {
 	writer    io.Writer
-	total     int64
 	emit      func(int64)
 	last      time.Time
 	lastBytes int64
@@ -140,10 +139,14 @@ func (s *Service) closeReceiveEvents() {
 // emitSessionReceive emits a session-level event with immutable sender
 // metadata filled in by the caller.
 func (s *Service) emitSessionReceive(sess *session, state ReceiveState) {
+	sess.mu.Lock()
+	stateErr := sess.stateErr
+	sess.mu.Unlock()
 	s.emitReceive(ReceiveEvent{
 		State:             state,
 		SessionID:         sess.id,
 		SenderAlias:       sess.alias,
 		SenderFingerprint: sess.senderFingerprint,
+		Err:               stateErr,
 	})
 }

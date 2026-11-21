@@ -16,7 +16,13 @@ func (s *Service) Sessions() []ReceiveSession {
 
 	result := make([]ReceiveSession, 0, len(sessions))
 	for _, sess := range sessions {
-		result = append(result, sess.snapshot())
+		snapshot := sess.snapshot()
+		if snapshot.State == ReceiveCancelled {
+			// Cancellation may remove the session just after the pointer was
+			// copied. Do not expose a cancelled session as live state.
+			continue
+		}
+		result = append(result, snapshot)
 	}
 	slices.SortFunc(result, func(a, b ReceiveSession) int {
 		if c := a.Started.Compare(b.Started); c != 0 {
@@ -61,13 +67,13 @@ func (s *session) snapshot() ReceiveSession {
 func fileStateName(state fileState) ReceiveFileState {
 	switch state {
 	case fileUploading:
-		return ReceiveFileUploading
+		return ReceiveFileStateUploading
 	case fileDone:
-		return ReceiveFileDoneState
+		return ReceiveFileStateDone
 	case fileFailed:
-		return ReceiveFileFailed
+		return ReceiveFileStateFailed
 	default:
-		return ReceiveFilePending
+		return ReceiveFileStatePending
 	}
 }
 

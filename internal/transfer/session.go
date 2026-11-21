@@ -140,18 +140,19 @@ func (s *session) beginUpload(fileID string) (v2.FileMetadata, bool) {
 	return file.meta, true
 }
 
-func (s *session) setProgress(fileID string, received int64) {
+func (s *session) setProgress(fileID string, received int64) bool {
 	if received < 0 {
 		received = 0
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	file, ok := s.files[fileID]
-	if !ok || file.state != fileUploading {
-		return
+	if !ok || s.canceled || file.state != fileUploading {
+		return false
 	}
 	file.received = uint64(received)
 	s.lastActivity = time.Now()
+	return true
 }
 
 func (s *session) setTemp(fileID, path string) {
@@ -162,24 +163,30 @@ func (s *session) setTemp(fileID, path string) {
 	}
 }
 
-func (s *session) complete(fileID, finalPath string, received uint64) {
+func (s *session) complete(fileID, finalPath string, received uint64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if file, ok := s.files[fileID]; ok && file.state == fileUploading {
-		file.state = fileDone
-		file.finalPath = finalPath
-		file.received = received
-		file.tempPath = ""
-		s.remaining--
-		s.lastActivity = time.Now()
+	if s.canceled {
+		return false
 	}
+	file, ok := s.files[fileID]
+	if !ok || file.state != fileUploading {
+		return false
+	}
+	file.state = fileDone
+	file.finalPath = finalPath
+	file.received = received
+	file.tempPath = ""
+	s.remaining--
+	s.lastActivity = time.Now()
+	return true
 }
 
 func (s *session) fail(fileID string, err error) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	file, ok := s.files[fileID]
-	if !ok || file.state != fileUploading {
+	if !ok || s.canceled || file.state != fileUploading {
 		return false
 	}
 	file.state = fileFailed
@@ -208,7 +215,10 @@ func (s *session) endUpload() (remaining int, done bool) {
 
 func (s *session) cancelSession(reason error) bool {
 	s.mu.Lock()
-	if s.canceled || s.state == ReceiveSessionDone {
+	// Completion wins once every file reached a terminal state. This prevents
+	// a late cancel from erasing an already completed session while the last
+	// upload is still releasing its slot.
+	if s.canceled || s.state == ReceiveSessionDone || s.remaining == 0 {
 		s.mu.Unlock()
 		return false
 	}

@@ -2,9 +2,15 @@ package transfer
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -53,7 +59,7 @@ func TestReceiveEventsAndSnapshot(t *testing.T) {
 	if session.ID != response.SessionID || session.State != ReceiveSessionDone {
 		t.Fatalf("unexpected session snapshot: %#v", session)
 	}
-	if len(session.Files) != 1 || session.Files[0].State != ReceiveFileDoneState || session.Files[0].Bytes != int64(len(content)) {
+	if len(session.Files) != 1 || session.Files[0].State != ReceiveFileStateDone || session.Files[0].Bytes != int64(len(content)) {
 		t.Fatalf("unexpected file snapshot: %#v", session.Files)
 	}
 	if session.Files[0].Path != filepath.Join(dir, "large.bin") {
@@ -85,7 +91,7 @@ func TestReceiveEventsFailureAndSnapshot(t *testing.T) {
 	if len(sessions) != 1 || sessions[0].State != ReceiveSessionDone || len(sessions[0].Files) != 1 {
 		t.Fatalf("unexpected sessions: %#v", sessions)
 	}
-	if sessions[0].Files[0].State != ReceiveFileFailed || sessions[0].Files[0].Err == nil {
+	if sessions[0].Files[0].State != ReceiveFileStateFailed || sessions[0].Files[0].Err == nil {
 		t.Fatalf("unexpected failed file snapshot: %#v", sessions[0].Files[0])
 	}
 }
@@ -100,7 +106,7 @@ func TestReceiveEventsCancelAndSnapshot(t *testing.T) {
 		t.Fatalf("cancel status = %d", cancel.Code)
 	}
 	event := waitReceiveState(t, events, ReceiveCancelled)
-	if event.SessionID != response.SessionID {
+	if event.SessionID != response.SessionID || event.Err == nil {
 		t.Fatalf("unexpected cancel event: %#v", event)
 	}
 	if sessions := service.Sessions(); len(sessions) != 0 {
@@ -143,6 +149,124 @@ func TestReceiveEventsCloseEmitsCancelledAndCloses(t *testing.T) {
 	}
 }
 
+func TestSessionCancelWinsBeforeCompletion(t *testing.T) {
+	sess, err := newSession(netip.MustParseAddr("192.168.1.20"), "fp", "fp", "sender", singleFile("a.txt", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := sess.beginUpload("file"); !ok {
+		t.Fatal("beginUpload failed")
+	}
+	if !sess.cancelSession(errors.New("cancel")) {
+		t.Fatal("cancelSession did not win")
+	}
+	if sess.setProgress("file", 1) {
+		t.Fatal("progress updated after cancel")
+	}
+	if sess.fail("file", errors.New("fail")) {
+		t.Fatal("failure updated after cancel")
+	}
+	if sess.complete("file", "final", 1) {
+		t.Fatal("completion updated after cancel")
+	}
+	remaining, done := sess.endUpload()
+	if remaining != 1 || done {
+		t.Fatalf("endUpload = (%d, %t), want (1, false)", remaining, done)
+	}
+}
+
+func TestSessionCompletionWinsBeforeLateCancel(t *testing.T) {
+	sess, err := newSession(netip.MustParseAddr("192.168.1.20"), "fp", "fp", "sender", singleFile("a.txt", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := sess.beginUpload("file"); !ok {
+		t.Fatal("beginUpload failed")
+	}
+	if !sess.complete("file", "final", 1) {
+		t.Fatal("complete failed")
+	}
+	if sess.cancelSession(errors.New("late cancel")) {
+		t.Fatal("late cancel won after completion")
+	}
+	remaining, done := sess.endUpload()
+	if remaining != 0 || !done {
+		t.Fatalf("endUpload = (%d, %t), want (0, true)", remaining, done)
+	}
+}
+
+func TestCancelDuringUploadDoesNotEmitFileTerminal(t *testing.T) {
+	service, mux, dir := newTestService(t, Config{Accept: true})
+	events := service.ReceiveEvents()
+	response := prepareFiles(t, mux, "sender", map[string]v2.FileMetadata{
+		"file": {ID: "file", FileName: "blocked.txt", Size: 1},
+	})
+	_ = waitReceiveState(t, events, ReceiveAccepted)
+
+	body := newBlockingReadCloser()
+	query := url.Values{}
+	query.Set("sessionId", response.SessionID)
+	query.Set("fileId", "file")
+	query.Set("token", response.Files["file"])
+	request := httptest.NewRequest(http.MethodPost, v2.UploadPath+"?"+query.Encode(), body)
+	request.RemoteAddr = testSenderIP
+	recorder := httptest.NewRecorder()
+	uploadDone := make(chan struct{})
+	go func() {
+		mux.ServeHTTP(recorder, request)
+		close(uploadDone)
+	}()
+
+	_ = waitReceiveState(t, events, ReceiveFileStarted)
+	cancel := doRequest(mux, http.MethodPost, v2.CancelPath+"?sessionId="+response.SessionID, nil, testSenderIP)
+	if cancel.Code != http.StatusOK {
+		t.Fatalf("cancel status = %d", cancel.Code)
+	}
+	_ = waitReceiveState(t, events, ReceiveCancelled)
+	close(body.release)
+	select {
+	case <-uploadDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("upload did not finish after cancel")
+	}
+
+	for {
+		select {
+		case event := <-events:
+			if event.SessionID == response.SessionID && (event.State == ReceiveFileProgress || event.State == ReceiveFileDone || event.State == ReceiveFailed) {
+				t.Fatalf("file event after cancellation: %#v", event)
+			}
+		case <-time.After(100 * time.Millisecond):
+			if sessions := service.Sessions(); len(sessions) != 0 {
+				t.Fatalf("cancelled session remains in snapshot: %#v", sessions)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "blocked.txt")); !os.IsNotExist(err) {
+				t.Fatalf("cancelled file was published: %v", err)
+			}
+			assertNoTempFiles(t, dir)
+			return
+		}
+	}
+}
+
+type blockingReadCloser struct {
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func newBlockingReadCloser() *blockingReadCloser {
+	return &blockingReadCloser{started: make(chan struct{}), release: make(chan struct{})}
+}
+
+func (b *blockingReadCloser) Read([]byte) (int, error) {
+	b.once.Do(func() { close(b.started) })
+	<-b.release
+	return 0, io.EOF
+}
+
+func (b *blockingReadCloser) Close() error { return nil }
+
 func TestReceiveEventsDropDoesNotAffectSnapshot(t *testing.T) {
 	service, mux, _ := newTestService(t, Config{Accept: true})
 	service.events = make(chan ReceiveEvent, 1)
@@ -155,7 +279,7 @@ func TestReceiveEventsDropDoesNotAffectSnapshot(t *testing.T) {
 		t.Fatalf("upload status = %d", upload.Code)
 	}
 	sessions := service.Sessions()
-	if len(sessions) != 1 || sessions[0].State != ReceiveSessionDone || len(sessions[0].Files) != 1 || sessions[0].Files[0].State != ReceiveFileDoneState {
+	if len(sessions) != 1 || sessions[0].State != ReceiveSessionDone || len(sessions[0].Files) != 1 || sessions[0].Files[0].State != ReceiveFileStateDone {
 		t.Fatalf("snapshot lost despite dropped events: %#v", sessions)
 	}
 }

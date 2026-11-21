@@ -203,9 +203,10 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 	hasher := sha256.New()
 	progress := &receiveProgressWriter{
 		writer: io.MultiWriter(temp, hasher),
-		total:  total,
 		emit: func(bytes int64) {
-			sess.setProgress(fileID, bytes)
+			if !sess.setProgress(fileID, bytes) {
+				return
+			}
 			s.emitReceive(ReceiveEvent{
 				State:             ReceiveFileProgress,
 				SessionID:         sess.id,
@@ -266,7 +267,11 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	published = true
-	sess.complete(fileID, finalPath, meta.Size)
+	if !sess.complete(fileID, finalPath, meta.Size) {
+		_ = os.Remove(finalPath)
+		http.Error(w, "session was cancelled", http.StatusConflict)
+		return
+	}
 	s.emitReceive(ReceiveEvent{
 		State:             ReceiveFileDone,
 		SessionID:         sess.id,
@@ -294,10 +299,10 @@ func (s *Service) handleCancel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing sessionId", http.StatusBadRequest)
 		return
 	}
-	if sess := s.removeSession(sessionID); sess != nil {
-		if sess.cancelSession(errors.New("cancelled by sender")) {
-			s.emitSessionReceive(sess, ReceiveCancelled)
-		}
+	sess := s.session(sessionID)
+	if sess != nil && sess.cancelSession(errors.New("cancelled by sender")) {
+		s.removeSession(sessionID)
+		s.emitSessionReceive(sess, ReceiveCancelled)
 		sess.cleanupTemps()
 		s.log.Info("Transfer session cancelled", "session", sessionID)
 	}

@@ -222,6 +222,24 @@ func TestAppReceivesFile(t *testing.T) {
 	}
 }
 
+func TestReceiveEventsClosedWhenDisabled(t *testing.T) {
+	application := newTestApp(t, "no-receive", v2.ProtocolHTTP, testMulticastGroup, freeUDPPort(t))
+	t.Cleanup(func() { _ = application.Close() })
+
+	events := application.ReceiveEvents()
+	select {
+	case _, ok := <-events:
+		if ok {
+			t.Fatal("disabled receive event channel is open")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("disabled receive event channel is not closed")
+	}
+	if sessions := application.Sessions(); len(sessions) != 0 {
+		t.Fatalf("disabled receive sessions = %#v", sessions)
+	}
+}
+
 func TestAppReceiveEventsAndSessions(t *testing.T) {
 	if testing.Short() {
 		t.Skip("multicast integration test")
@@ -308,7 +326,7 @@ func TestAppReceiveEventsAndSessions(t *testing.T) {
 		t.Fatalf("unexpected sessions: %#v", sessions)
 	}
 	file := sessions[0].Files[0]
-	if file.State != ReceiveFileDoneState || file.Bytes != int64(len(content)) || file.Path != filepath.Join(receiveDir, "events.txt") {
+	if file.State != ReceiveFileStateDone || file.Bytes != int64(len(content)) || file.Path != filepath.Join(receiveDir, "events.txt") {
 		t.Fatalf("unexpected file snapshot: %#v", file)
 	}
 }

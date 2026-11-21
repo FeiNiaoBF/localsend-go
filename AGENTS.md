@@ -123,6 +123,7 @@ go run ./cmd/cli send -h
 
 ## Boundaries
 
+- **Cleanup safety:** delete only artifacts created by the current task. Before removing files outside the repository, enumerate the exact paths and confirm they are inside the intended test directory. Never clean `%TEMP%`, a home directory, or a shared directory with broad globs or `Get-ChildItem -Include`; on Windows, `-Include` without a wildcard path can enumerate unrelated files. Prefer a dedicated test directory removed by explicit path, or leave artifacts and report their location.
 - **Always:** keep changes focused; preserve unrelated user changes; validate at protocol boundaries; update the affected documentation; review the complete diff before finishing.
 - **Ask first:** adding a dependency; changing TLS trust, receive authorization, protocol behavior, or public CLI flags; deleting or renaming documents; adding generated assets or new tooling.
 - **Never:** globally disable TLS verification; publish an unverified receive file; claim official-client interoperability without running it; commit secrets or credentials; rewrite historical records to look like current behavior; overwrite user content or unrelated files.

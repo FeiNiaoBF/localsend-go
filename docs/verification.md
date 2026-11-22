@@ -6,7 +6,7 @@
 
 ## 1. 结论
 
-确定性的协议解析、会话状态、校验、取消和清理逻辑由 Go 测试覆盖。官方 LocalSend 1.18.2 已完成双向发现、Go→官方显式 URL/alias、官方 GUI→Go 1 KiB、官方 CLI→Go 空文件/100 MiB、拒绝、取消和 HTTP 混合协议；PIN 未实现，官方错误注入矩阵、Linux/macOS 实机、跨 VLAN/VPN 仍未验证。
+确定性的协议解析、会话状态、校验、取消、清理和 S12 逐次授权核心由 Go 测试覆盖。官方 LocalSend 1.18.2 已完成双向发现、Go→官方显式 URL/alias、官方 GUI→Go 1 KiB、官方 CLI→Go 空文件/100 MiB、拒绝、取消和 HTTP 混合协议；PIN 未实现，官方错误注入矩阵、Linux/macOS 实机、跨 VLAN/VPN 仍未验证。
 
 Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官方客户端兼容。
 
@@ -14,7 +14,7 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 
 | 日期 | 检查 | 命令 | 结果 |
 | --- | --- | --- | --- |
-| 2026-11-22 | 单元与集成测试 | `go test ./... -count=1` | 137 passed，7 个包 |
+| 2026-11-22 | 单元与集成测试 | `go test ./... -count=1` | 144 passed，7 个包 |
 | 2026-11-21 | 静态检查 | `go vet ./...` | 无输出，退出码 0 |
 | 2026-11-21 | 本机构建 | `go build ./...` | 通过 |
 | 2026-11-21 | Linux 交叉编译 | `GOOS=linux go build ./...` | 通过 |
@@ -91,9 +91,19 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 取消与完成按会话状态锁和会话级事件锁序列化：取消先赢时不发布、不发该会话后续事件；所有文件已终态后完成优先，迟到的取消不产生 `cancelled`。
 - CLI 参数、日志和 `-accept` 行为保持不变。
 
-新增测试覆盖事件顺序、文件失败、取消、过期、服务关闭、通道满时快照恢复、取消/完成并发线性化、accepted 在取消后不再发送、取消后的文件事件抑制、多文件取消事件顺序、Removed 事件在目标解析中的处理，以及 app 级真实 HTTP 接收事件。事件转换和发送按 session 级 `eventMu` 序列化。当前 `go test ./... -count=1` 为 137 passed，`go vet ./...` 干净，`gofmt -l internal cmd` 无输出。
+新增测试覆盖事件顺序、文件失败、取消、过期、服务关闭、通道满时快照恢复、取消/完成并发线性化、accepted 在取消后不再发送、取消后的文件事件抑制、多文件取消事件顺序、Removed 事件在目标解析中的处理，以及 app 级真实 HTTP 接收事件。事件转换和发送按 session 级 `eventMu` 序列化。当前 `go test ./... -count=1` 为 144 passed，`go vet ./...` 干净，`gofmt -l internal cmd` 无输出。
 
-## 7. 记录规则
+## 7. S12 接收逐次授权核心
+
+- 新增 `ApprovalDeny`、`ApprovalAuto`、`ApprovalAsk`；旧 `Accept` 仍映射 auto/deny。
+- ask 模式的 `prepare-upload` 创建 `offered` 会话，事件和快照可观察；接受前不生成 Token、不写文件、不产生临时文件。
+- `AcceptSession` 接受后返回 Token；`RejectSession` 拒绝；拒绝、超时、发送方断开和服务关闭都返回 403。
+- `OfferTimeout` 默认 30 秒，测试使用短超时；发送端 `sendPrepareTimeout` 为 40 秒，transport `ResponseHeaderTimeout` 为 45 秒。
+- transfer 测试覆盖接受、拒绝、超时、发送方断开、服务关闭、重复命令、接受前无 Token/无临时文件，以及 prepare 响应头超时覆盖关系。
+
+当前 `go test ./... -count=1` 为 144 passed。官方客户端手工接受/拒绝、app 命令和 CLI ask 尚未接入，不能声称这些路径已验证。
+
+## 8. 记录规则
 
 - 每次执行检查后更新日期、命令、环境和结果；无法执行的项目保持明确标注。
 - 不在 README 或功能文档里另写一份测试计数或命令结果；这些文档链接到本页。

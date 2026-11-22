@@ -32,14 +32,15 @@ go run ./cmd/cli -alias "Go Device" `
 - 两者都不给：不注册上传路由，接收功能关闭。
 - 只给 `-accept`：CLI 启动前报错。
 
-当前没有交互式确认，也没有 PIN。`-accept` 表示“对这些文件不再逐次询问”，使用者需要自己判断所在网络是否可信。取舍见[决策 0003](decisions/0003-receive-authorization.md)。
+CLI 只有两种模式：默认拒绝，或 `-accept` 自动接受；没有交互式提示，也没有 PIN。transfer 核心已支持 `ApprovalAsk`（逐次授权），app 命令和 CLI 提示尚未接入，见[决策 0007](decisions/0007-receive-offer-contract.md)。
 
 ## 3. 会话与文件处理
 
 - 会话 ID 为 16 字节随机数的十六进制；每个文件 Token 为 32 字节随机数；比较使用常量时间。
 - 会话绑定发送方 IP；`upload` 的 IP 必须与会话一致。
 - 同一发送方指纹同时只能有一个未完成会话；新会话返回 409。会话所有文件到达终态后，发送方可以立即发起新会话。
-- `prepare-upload` 接受全部文件；当前不支持部分接受。
+- `prepare-upload` 只支持全部接受或全部拒绝；不支持部分接受。
+- ask 模式下会话先进入 `offered` 状态，文件元数据可见但没有 Token；接受后才生成 Token，拒绝、超时、发送方断开或服务关闭都不会写文件。
 - 文件按声明大小流式写入接收目录内的 `.localsend-*.part` 临时文件，不把整个文件读入内存。
 - 接收过程同时计算 SHA-256。声明了 `sha256` 时必须匹配，否则返回 422；未声明时只校验大小。
 - 校验通过后 `fsync`、关闭、chmod 0644，再 rename 到最终名称；失败、取消、过期或进程退出时删除临时文件。
@@ -55,13 +56,15 @@ go run ./cmd/cli -alias "Go Device" `
 
 | 事件状态 | 含义 |
 | --- | --- |
-| `accepted` | `prepare-upload` 已建立会话；包含 session ID、发送方 alias/fingerprint |
+| `offered` | ask 模式下等待调用方决定；快照包含文件元数据但没有 Token |
+| `accepted` | 调用方已接受，会话获得 Token；包含 session ID、发送方 alias/fingerprint |
 | `file-started` | 某个文件开始写入 |
 | `file-progress` | 进度；每 250ms 或 1 MiB 最多一次 |
 | `file-done` | 文件已校验并发布，带最终路径 |
 | `failed` | 文件失败，带文件信息和错误 |
 | `session-done` | 所有文件到达终态且没有活动上传 |
-| `cancelled` | 会话被发送方取消、过期或服务关闭 |
+| `rejected` | 调用方拒绝 offer |
+| `cancelled` | 会话被发送方取消、超时或服务关闭 |
 
 事件通道容量 64；发送是非阻塞的，通道满时事件会丢弃。**`Sessions()` 才是权威状态**：UI 重连或事件丢失后必须读取快照校正。快照是瞬时值，并发取消可能返回一次旧快照；下一次快照以新状态为准。快照包含活动会话和最近完成、尚未过期的会话；取消的会话不会作为新快照返回，已完成会话保留到现有会话 TTL 过期。文件状态为 `pending`、`uploading`、`done` 或 `failed`，文件列表按文件 ID 稳定排序。
 
@@ -72,9 +75,9 @@ go run ./cmd/cli -alias "Go Device" `
 - 如果取消发生在最终 rename 之后、complete 之前，complete 失败，刚发布的文件被删除，返回 409，不发 file-done。
 - 所有会话事件在同一个 `eventMu` 下转换和发送，取消赢得事件锁后不会再出现该会话的文件事件。
 
-接收未启用时 `App.ReceiveEvents()` 返回已关闭 channel，不会让 UI 的 `select` 永久挂起；消费者应检查 receive 的 `ok` 值。
+接收未启用时 `App.ReceiveEvents()` 返回已关闭 channel，不会让 UI 的 `select` 永久挂起；消费者应检查 receive 的 `ok` 值。S12 只实现 transfer 的 `AcceptSession`/`RejectSession`，app 和 CLI 接入属于后续切片。
 
-事件不改变接收授权：仍由 `-receive-dir` 和 `-accept` 决定是否接收，不新增逐次确认、PIN 或 UI。
+CLI 授权行为不变：`-receive-dir` 开启路由，`-accept` 自动接受；ask 模式目前只能由 app/transfer 消费者触发，CLI 没有新参数。
 
 ## 5. 资源上限
 
@@ -85,6 +88,7 @@ go run ./cmd/cli -alias "Go Device" `
 | 同时存在的会话 | 64 |
 | 并发上传 | 8 |
 | `prepare-upload` 请求体 | 4 MiB |
+| ask offer 超时 | 30 秒（可配置） |
 | `preview` 字段 | 1 MiB |
 | 空闲会话 | 10 分钟 |
 | 上传空闲超时 | 30 秒 |
@@ -104,6 +108,7 @@ go run ./cmd/cli -alias "Go Device" `
 
 - **无 PIN。** 接收方不设置 PIN；发送方要求 PIN 的场景不在范围内。
 - **无部分接受。** `prepare-upload` 要么接受全部文件，要么整体拒绝。
+- **CLI 无 ask。** 核心支持 `ApprovalAsk`，但 CLI 仍只有自动接受/默认拒绝；交互提示需要后续切片。
 - **无断点续传和重试语义。** 失败文件标记为 failed，重复上传返回 409；发送方需要重新协商会话。
 - **CLI 不输出接收事件。** 核心已提供 `ReceiveEvents()`/`Sessions()`，但 CLI 仍只打印接收日志；UI 接入后再消费事件。
 - **进程崩溃可能遗留临时文件。** 正常退出、取消和过期会清理；强制终止或断电后不会在下次启动时自动清扫 `.localsend-*.part`。
@@ -132,4 +137,4 @@ go run ./cmd/cli -alias "Go Device" `
 - 失败文件不让会话无限重试；发送方重新 `prepare-upload` 更清晰。
 - 会话过期时间按最后一次活动计算；上传进行中的会话不清理。
 - 接收授权用两个显式 flag，而不是“有目录就收”，避免默认暴露写入能力。
-- 接收事件已在核心提供，CLI 仍通过日志确认接收结果；UI 接入时消费 `ReceiveEvents()` 并用 `Sessions()` 校正。
+- 接收事件、offer 和接受/拒绝命令已在 transfer 核心提供；CLI 仍通过日志确认接收结果，app/UI 接入后消费 `ReceiveEvents()`、`Sessions()` 和命令。

@@ -1,4 +1,4 @@
-# 0006 接收取消与完成按 session 锁线性化
+# 0006 接收取消与完成按会话锁和事件锁序列化
 
 - **状态：** 已接受
 - **日期：** 2026-11-21
@@ -33,7 +33,7 @@
 | 取消永远优先，即使文件已经完成 | 会删除/抹掉已完成文件，并让迟到的取消产生误导性终态 |
 | 完成永远优先，取消只清理临时文件 | 取消可能在发布前成功却仍发布文件，违反用户预期 |
 | 只用 session 锁，不序列化事件发送 | 转换完成到事件入队之间仍有窗口，cancelled 后可能到达已转换的文件事件 |
-| 用事件序列号或单独事件锁排序 | `eventMu` 承担这个小范围序列化；单独序列号仍需要文件和状态转换的锁 |
+| 只用事件锁做序列化，不保护状态和发布 | 文件仍可能在取消后发布；事件顺序不能替代状态转换和发布的原子性 |
 | 只在 handler 里补 context 检查 | 检查与 rename/complete 之间仍有窗口，不能形成线性化点 |
 
 ## 后果
@@ -49,4 +49,4 @@
 - `internal/transfer/session.go`：`complete`、`fail`、`setProgress`、`cancelSession` 的锁内检查。
 - `internal/transfer/handlers.go`：取消先取消后移除；rename 后 complete 失败删除最终文件。
 - `internal/transfer/receive_events_test.go`：取消中上传、取消先赢、完成先赢、多文件取消事件顺序测试。
-- `docs/verification.md` §6：135 passed 和并发测试记录。
+- `docs/verification.md` §6：137 passed 和并发测试记录。

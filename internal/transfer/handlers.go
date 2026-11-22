@@ -24,7 +24,7 @@ func (s *Service) handlePrepareUpload(w http.ResponseWriter, r *http.Request) {
 	clearDeadline := setReadDeadline(w, 10*time.Second)
 	defer clearDeadline()
 
-	if !s.accepting() {
+	if !s.prepareAllowed() {
 		http.Error(w, "transfer receive is disabled", http.StatusForbidden)
 		return
 	}
@@ -88,21 +88,41 @@ func (s *Service) handlePrepareUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tokens := make(map[string]string, len(sess.files))
-	sess.mu.Lock()
-	for fileID, file := range sess.files {
-		tokens[fileID] = file.token
+	switch s.approvalMode() {
+	case ApprovalAuto:
+		tokens, acceptErr := s.acceptOfferedSession(sess)
+		if acceptErr != nil {
+			s.removeSession(sess.id)
+			sess.cleanupTemps()
+			http.Error(w, "could not accept transfer", http.StatusInternalServerError)
+			return
+		}
+		s.log.Info("Transfer accepted",
+			"session", sess.id,
+			"sender", request.Info.Alias,
+			"files", len(request.Files),
+			"bytes", total,
+		)
+		writeJSON(w, v2.PrepareUploadResponse{SessionID: sess.id, Files: tokens})
+	case ApprovalAsk:
+		if !s.emitOfferedSession(sess) {
+			s.removeSession(sess.id)
+			http.Error(w, "transfer offer is no longer active", http.StatusForbidden)
+			return
+		}
+		tokens, waitErr := s.waitForOffer(r.Context(), sess)
+		if waitErr != nil {
+			http.Error(w, "transfer offer was not accepted", http.StatusForbidden)
+			return
+		}
+		s.log.Info("Transfer accepted",
+			"session", sess.id,
+			"sender", request.Info.Alias,
+			"files", len(request.Files),
+			"bytes", total,
+		)
+		writeJSON(w, v2.PrepareUploadResponse{SessionID: sess.id, Files: tokens})
 	}
-	sess.mu.Unlock()
-
-	s.acceptReceiveSession(sess)
-	s.log.Info("Transfer accepted",
-		"session", sess.id,
-		"sender", request.Info.Alias,
-		"files", len(request.Files),
-		"bytes", total,
-	)
-	writeJSON(w, v2.PrepareUploadResponse{SessionID: sess.id, Files: tokens})
 }
 
 func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {

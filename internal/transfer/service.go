@@ -22,8 +22,18 @@ const (
 	defaultMaxSessions       = 64
 	defaultSessionTTL        = 10 * time.Minute
 	defaultUploadIdleTimeout = 30 * time.Second
+	defaultOfferTimeout      = 30 * time.Second
 	maxPrepareBodySize       = 4 << 20
 	maxConcurrentUploads     = 8
+)
+
+// ApprovalMode controls prepare-upload authorization.
+type ApprovalMode string
+
+const (
+	ApprovalDeny ApprovalMode = "deny"
+	ApprovalAuto ApprovalMode = "auto"
+	ApprovalAsk  ApprovalMode = "ask"
 )
 
 var (
@@ -31,12 +41,22 @@ var (
 	errSessionActive   = errors.New("sender already has an active session")
 	errTooManySessions = errors.New("too many active sessions")
 	errNotAccepting    = errors.New("transfer receive is disabled")
+
+	// ErrOfferNotFound means the session is absent or already terminal.
+	ErrOfferNotFound = errors.New("receive offer not found")
+	// ErrOfferNotPending means the session exists but is not awaiting a decision.
+	ErrOfferNotPending = errors.New("receive offer is not pending")
 )
 
 // Config controls the receive service.
 type Config struct {
-	ReceiveDir        string
-	Accept            bool
+	ReceiveDir string
+	// Accept is the legacy auto/deny switch. When Approval is set, it wins.
+	Accept bool
+	// Approval is deny, auto, or ask. Empty derives deny/auto from Accept.
+	Approval ApprovalMode
+	// OfferTimeout bounds how long an ask-mode prepare waits for a decision.
+	OfferTimeout      time.Duration
 	MaxFiles          int
 	MaxTotalBytes     uint64
 	MaxSessions       int
@@ -85,6 +105,12 @@ func New(cfg Config) (*Service, error) {
 	}
 	if cfg.UploadIdleTimeout <= 0 {
 		cfg.UploadIdleTimeout = defaultUploadIdleTimeout
+	}
+	if cfg.OfferTimeout <= 0 {
+		cfg.OfferTimeout = defaultOfferTimeout
+	}
+	if cfg.Approval != "" && !cfg.Approval.valid() {
+		return nil, fmt.Errorf("invalid approval mode %q", cfg.Approval)
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
@@ -199,10 +225,29 @@ func (s *Service) expire(now time.Time) {
 	}
 }
 
-func (s *Service) accepting() bool {
+func (m ApprovalMode) valid() bool {
+	switch m {
+	case ApprovalDeny, ApprovalAuto, ApprovalAsk:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Service) approvalMode() ApprovalMode {
+	if s.cfg.Approval != "" {
+		return s.cfg.Approval
+	}
+	if s.cfg.Accept {
+		return ApprovalAuto
+	}
+	return ApprovalDeny
+}
+
+func (s *Service) prepareAllowed() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return !s.closed && s.cfg.Accept
+	return !s.closed && s.approvalMode() != ApprovalDeny
 }
 
 func (s *Service) isClosed() bool {

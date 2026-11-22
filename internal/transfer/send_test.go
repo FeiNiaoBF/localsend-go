@@ -481,3 +481,14 @@ func targetForServer(t *testing.T, rawURL string, protocol v2.Protocol, fingerpr
 		}},
 	}
 }
+
+func TestPrepareResponseHeaderTimeoutCoversPrepareWait(t *testing.T) {
+	client := (&Sender{}).clientFor(Address{Protocol: v2.ProtocolHTTP}, Target{})
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport = %T, want *http.Transport", client.Transport)
+	}
+	if transport.ResponseHeaderTimeout <= sendPrepareTimeout {
+		t.Fatalf("response header timeout %s does not cover prepare timeout %s", transport.ResponseHeaderTimeout, sendPrepareTimeout)
+	}
+}

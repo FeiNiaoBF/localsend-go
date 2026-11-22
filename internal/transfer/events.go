@@ -11,6 +11,7 @@ import (
 type ReceiveState string
 
 const (
+	ReceiveOffered      ReceiveState = "offered"
 	ReceiveAccepted     ReceiveState = "accepted"
 	ReceiveFileStarted  ReceiveState = "file-started"
 	ReceiveFileProgress ReceiveState = "file-progress"
@@ -18,6 +19,7 @@ const (
 	ReceiveFailed       ReceiveState = "failed"
 	ReceiveSessionDone  ReceiveState = "session-done"
 	ReceiveCancelled    ReceiveState = "cancelled"
+	ReceiveRejected     ReceiveState = "rejected"
 )
 
 // ReceiveEvent is a minimal receive-side event; Sessions() has the full list.
@@ -84,19 +86,6 @@ func (s *Service) emitReceive(event ReceiveEvent) {
 		// Never block file I/O on a slow consumer.
 		s.log.Debug("Dropping receive event: event buffer full", "session", event.SessionID, "state", event.State)
 	}
-}
-
-func (s *Service) acceptReceiveSession(sess *session) {
-	sess.eventMu.Lock()
-	defer sess.eventMu.Unlock()
-
-	sess.mu.Lock()
-	canceled := sess.canceled
-	sess.mu.Unlock()
-	if canceled {
-		return
-	}
-	s.emitSessionReceive(sess, ReceiveAccepted)
 }
 
 func (s *Service) startReceiveFile(sess *session, fileID string) (v2.FileMetadata, bool) {
@@ -190,6 +179,7 @@ func (s *Service) cancelReceiveSession(sess *session, reason error) bool {
 		return false
 	}
 	s.emitSessionReceive(sess, ReceiveCancelled)
+	sess.signalDecision()
 	return true
 }
 

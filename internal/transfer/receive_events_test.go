@@ -154,6 +154,9 @@ func TestSessionCancelWinsBeforeCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := sess.accept(); err != nil {
+		t.Fatal(err)
+	}
 	if _, ok := sess.beginUpload("file"); !ok {
 		t.Fatal("beginUpload failed")
 	}
@@ -178,6 +181,9 @@ func TestSessionCancelWinsBeforeCompletion(t *testing.T) {
 func TestSessionCompletionWinsBeforeLateCancel(t *testing.T) {
 	sess, err := newSession(netip.MustParseAddr("192.168.1.20"), "fp", "fp", "sender", singleFile("a.txt", 1))
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sess.accept(); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := sess.beginUpload("file"); !ok {
@@ -278,7 +284,7 @@ func TestAcceptedAfterCancelIsNotEmitted(t *testing.T) {
 		t.Fatal("cancel did not win")
 	}
 	_ = waitReceiveState(t, events, ReceiveCancelled)
-	service.acceptReceiveSession(sess)
+	_, _ = service.acceptOfferedSession(sess)
 	select {
 	case event := <-events:
 		t.Fatalf("accepted event after cancellation: %#v", event)
@@ -297,7 +303,9 @@ func TestMultiFileCancelDoesNotEmitLaterFileEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := service.ReceiveEvents()
-	service.acceptReceiveSession(sess)
+	if _, err := service.acceptOfferedSession(sess); err != nil {
+		t.Fatal(err)
+	}
 	if event := waitReceiveState(t, events, ReceiveAccepted); event.SessionID != sess.id {
 		t.Fatalf("unexpected accepted event: %#v", event)
 	}

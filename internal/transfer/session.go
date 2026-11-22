@@ -52,6 +52,9 @@ type session struct {
 	canceled  bool
 	state     ReceiveState
 	stateErr  error
+
+	decision     chan struct{}
+	decisionOnce sync.Once
 }
 
 func newSession(senderIP netip.Addr, senderKey, senderFingerprint, alias string, files map[string]v2.FileMetadata) (*session, error) {
@@ -73,15 +76,11 @@ func newSession(senderIP netip.Addr, senderKey, senderFingerprint, alias string,
 		cancel:            cancel,
 		files:             make(map[string]*sessionFile, len(files)),
 		remaining:         len(files),
-		state:             ReceiveAccepted,
+		state:             ReceiveOffered,
+		decision:          make(chan struct{}),
 	}
 	for fileID, meta := range files {
-		token, err := randomHex(32)
-		if err != nil {
-			cancel()
-			return nil, fmt.Errorf("generate file token: %w", err)
-		}
-		result.files[fileID] = &sessionFile{meta: meta, token: token, state: filePending}
+		result.files[fileID] = &sessionFile{meta: meta, state: filePending}
 	}
 	return result, nil
 }
@@ -116,7 +115,7 @@ func (s *session) isDone() bool {
 func (s *session) authorize(ip netip.Addr, fileID, token string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.canceled || ip != s.senderIP {
+	if s.canceled || (s.state != ReceiveAccepted && s.state != ReceiveSessionDone) || ip != s.senderIP {
 		return false
 	}
 	file, ok := s.files[fileID]
@@ -126,7 +125,7 @@ func (s *session) authorize(ip netip.Addr, fileID, token string) bool {
 func (s *session) beginUpload(fileID string) (v2.FileMetadata, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.canceled {
+	if s.canceled || s.state != ReceiveAccepted {
 		return v2.FileMetadata{}, false
 	}
 	file, ok := s.files[fileID]
@@ -139,6 +138,56 @@ func (s *session) beginUpload(fileID string) (v2.FileMetadata, bool) {
 	s.active++
 	s.lastActivity = time.Now()
 	return file.meta, true
+}
+
+func (s *session) accept() (map[string]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state != ReceiveOffered || s.canceled {
+		return nil, ErrOfferNotPending
+	}
+	tokens := make(map[string]string, len(s.files))
+	for fileID, file := range s.files {
+		token, err := randomHex(32)
+		if err != nil {
+			return nil, fmt.Errorf("generate file token: %w", err)
+		}
+		file.token = token
+		tokens[fileID] = token
+	}
+	s.state = ReceiveAccepted
+	s.lastActivity = time.Now()
+	return tokens, nil
+}
+
+func (s *session) reject(reason error) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state != ReceiveOffered || s.canceled {
+		return false
+	}
+	s.canceled = true
+	s.state = ReceiveRejected
+	s.stateErr = reason
+	s.cancel()
+	return true
+}
+
+func (s *session) signalDecision() {
+	s.decisionOnce.Do(func() { close(s.decision) })
+}
+
+func (s *session) tokens() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state != ReceiveAccepted {
+		return nil
+	}
+	tokens := make(map[string]string, len(s.files))
+	for fileID, file := range s.files {
+		tokens[fileID] = file.token
+	}
+	return tokens
 }
 
 func (s *session) setProgress(fileID string, received int64) bool {

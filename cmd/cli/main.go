@@ -37,8 +37,6 @@ func run() int {
 }
 
 func runDiscover() int {
-	// run parses flags, validates the flag-level conversions, builds the
-	// composition root, prints events, and blocks in app.Run until shutdown.
 	defaultAlias, err := os.Hostname()
 	if err != nil || defaultAlias == "" {
 		defaultAlias = "localsend-go"
@@ -77,18 +75,12 @@ func runDiscover() int {
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 
-	// String to netip.Addr and uint16: the third boundary conversion. All three
-	// flags share one policy, a bad value exits before any socket is opened.
 	group, groupPort, err := parseMulticastAddress(*multicastAddress)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "invalid -multicast: %v\n", err)
 		return 1
 	}
-	// 53317 is only the default, not the only valid value: several instances on
-	// one host, port conflicts, and matching a configured LocalSend peer all
-	// need another port. flag.Int yields an int and the app config takes a
-	// uint16, and Go's integer conversions truncate silently, so the range is
-	// checked here. Zero means "let the OS choose".
+	// Check the uint16 range explicitly; zero lets the OS choose.
 	if *port < 0 || *port > 65535 {
 		fmt.Fprintf(os.Stderr, "invalid -port: %d\n", *port)
 		return 1
@@ -97,7 +89,6 @@ func runDiscover() int {
 	if *https {
 		protocol = v2.ProtocolHTTPS
 	}
-	// String to enum; the only place this conversion can fail.
 	if !v2.DeviceType(*deviceType).Valid() {
 		fmt.Fprintf(os.Stderr, "invalid -device-type %q\n", *deviceType)
 		return 1
@@ -123,14 +114,10 @@ func runDiscover() int {
 		return 1
 	}
 
-	// Ctrl+C or SIGTERM cancels ctx. Run returns nil on that path, so an
-	// interrupt exits with status 0; only real failures produce status 1.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	if !*jsonOutput {
-		// The banner is for humans; app.Port is authoritative even when -port
-		// was zero. -json mode leaves stdout to events.
 		receive := "disabled"
 		if *receiveDir != "" {
 			receive = *receiveDir
@@ -144,28 +131,16 @@ func runDiscover() int {
 			*alias, application.Info().Fingerprint, protocol, application.Port(), group, groupPort, receive)
 	}
 
-	// Run and ranging over Events both block until shutdown, and a goroutine can
-	// only block in one place, so the consumer has to live here. Draining only
-	// after Run returns would let the 64-slot buffer fill up, at which point
-	// emit starts dropping updates.
+	// Drain events concurrently so the bounded buffer cannot fill during Run.
 	printerDone := make(chan struct{})
 	go func() {
-		// Deferred so a panic in printEvent still signals the waiter. Close
-		// rather than send: closing never blocks, wakes any number of waiters,
-		// and does not require one to be present.
 		defer close(printerDone)
-		// range drains buffered events before observing the close, so nothing
-		// emitted before shutdown is lost.
 		for event := range application.Events() {
 			printEvent(event, *jsonOutput)
 		}
 	}()
 
-	// Run's deferred closeEvents closes the channel on every return path, so
-	// this receive cannot block forever.
 	runErr := application.Run(ctx)
-	// Wait for the final events to be printed; os.Exit would otherwise kill the
-	// printer with buffered events still pending.
 	<-printerDone
 	if runErr != nil {
 		fmt.Fprintf(os.Stderr, "discovery stopped: %v\n", runErr)

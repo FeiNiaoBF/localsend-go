@@ -198,8 +198,7 @@ func (s *session) fail(fileID string, err error) bool {
 	return true
 }
 
-// endUpload releases the upload slot and reports how many files are still
-// pending. A zero result means the sender may start a new session.
+// endUpload releases an upload slot and reports whether the session is complete.
 func (s *session) endUpload() (remaining int, done bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -216,9 +215,7 @@ func (s *session) endUpload() (remaining int, done bool) {
 
 func (s *session) cancelSession(reason error) bool {
 	s.mu.Lock()
-	// Completion wins once every file reached a terminal state. This prevents
-	// a late cancel from erasing an already completed session while the last
-	// upload is still releasing its slot.
+	// Completion wins over a late cancel while the last upload releases its slot.
 	if s.canceled || s.state == ReceiveSessionDone || s.remaining == 0 {
 		s.mu.Unlock()
 		return false

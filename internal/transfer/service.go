@@ -1,9 +1,4 @@
-// Package transfer implements the LocalSend v2.2 upload API receive path.
-//
-// A session is negotiated by prepare-upload, then each file is streamed to a
-// temporary file, checked for size and optional SHA-256, and only then renamed
-// into the receive directory. Failed, cancelled, and expired sessions remove
-// their incomplete files.
+// Package transfer implements the LocalSend v2.2 upload API.
 package transfer
 
 import (
@@ -38,8 +33,7 @@ var (
 	errNotAccepting    = errors.New("transfer receive is disabled")
 )
 
-// Config controls the receive service. ReceiveDir is required; Accept decides
-// whether prepare-upload is granted or rejected with 403.
+// Config controls the receive service.
 type Config struct {
 	ReceiveDir        string
 	Accept            bool
@@ -72,7 +66,7 @@ type Service struct {
 	closeOnce sync.Once
 }
 
-// New validates the configuration and prepares the receive directory.
+// New validates the configuration and creates the receive directory.
 func New(cfg Config) (*Service, error) {
 	if cfg.ReceiveDir == "" {
 		return nil, fmt.Errorf("receive directory must not be empty")
@@ -123,14 +117,13 @@ func New(cfg Config) (*Service, error) {
 	}, nil
 }
 
-// RegisterRoutes registers the upload API handlers on mux.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+v2.PrepareUploadPath, s.handlePrepareUpload)
 	mux.HandleFunc("POST "+v2.UploadPath, s.handleUpload)
 	mux.HandleFunc("POST "+v2.CancelPath, s.handleCancel)
 }
 
-// Run expires idle sessions and closes the service when ctx is cancelled.
+// Run expires idle sessions until cancellation.
 func (s *Service) Run(ctx context.Context) error {
 	ticker := time.NewTicker(s.cleanupInterval())
 	defer ticker.Stop()
@@ -147,8 +140,7 @@ func (s *Service) Run(ctx context.Context) error {
 	}
 }
 
-// Close cancels every session and removes its incomplete files. It is safe to
-// call more than once.
+// Close cancels sessions and removes incomplete files; it is idempotent.
 func (s *Service) Close() {
 	s.closeOnce.Do(func() {
 		s.mu.Lock()

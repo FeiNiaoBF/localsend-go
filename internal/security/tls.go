@@ -8,12 +8,8 @@ import (
 	"time"
 )
 
-// ServerTLSConfig returns the TLS policy for the LocalSend HTTP(S) server.
-//
-// It requires a client certificate but does not build a CA chain: LocalSend
-// peers use self-signed certificates. This function only enforces certificate
-// presence; callers must verify the presented certificate with VerifySelfSigned
-// and compare its fingerprint before trusting the peer.
+// ServerTLSConfig requires a client certificate but does not build a CA chain.
+// Callers must still verify the certificate and fingerprint.
 func ServerTLSConfig(identity *Identity) *tls.Config {
 	return &tls.Config{
 		Certificates: []tls.Certificate{identity.Certificate()},
@@ -29,20 +25,14 @@ func clientCertificate(identity *Identity) func(*tls.CertificateRequestInfo) (*t
 	}
 }
 
-// DiscoveryClientTLSConfig returns the TLS policy for register requests sent
-// during discovery.
-//
-// Discovery has no pinned peer fingerprint yet, so this policy accepts any
-// currently valid, self-signed peer certificate and records its fingerprint.
-// File-transfer connections must pin that fingerprint; this configuration is
-// intentionally scoped to the discovery HTTP transport.
+// DiscoveryClientTLSConfig accepts a valid self-signed peer for discovery only.
+// Transfer connections must pin the recorded fingerprint.
 func DiscoveryClientTLSConfig(identity *Identity) *tls.Config {
 	return &tls.Config{
 		Certificates:         []tls.Certificate{identity.Certificate()},
 		GetClientCertificate: clientCertificate(identity),
 		MinVersion:           tls.VersionTLS12,
-		// Scoped trust-on-first-use for discovery only. There is no global
-		// certificate-verification switch in this program.
+		// Scoped TOFU for discovery; verification runs in VerifyConnection.
 		InsecureSkipVerify: true,
 		VerifyConnection: func(state tls.ConnectionState) error {
 			if len(state.PeerCertificates) == 0 {
@@ -53,17 +43,14 @@ func DiscoveryClientTLSConfig(identity *Identity) *tls.Config {
 	}
 }
 
-// PinnedClientTLSConfig returns the client policy for a transfer with a known
-// peer certificate fingerprint. It presents identity as the client certificate
-// and rejects any peer certificate whose SHA-256 differs; it never falls back to
-// trust-on-first-use.
+// PinnedClientTLSConfig rejects any peer certificate whose SHA-256 differs.
 func PinnedClientTLSConfig(identity *Identity, fingerprint string) *tls.Config {
 	expected := strings.ToUpper(strings.TrimSpace(fingerprint))
 	return &tls.Config{
 		Certificates:         []tls.Certificate{identity.Certificate()},
 		GetClientCertificate: clientCertificate(identity),
 		MinVersion:           tls.VersionTLS12,
-		// CA verification is replaced by the explicit fingerprint check below.
+		// The fingerprint check below replaces CA verification.
 		InsecureSkipVerify: true,
 		VerifyConnection: func(state tls.ConnectionState) error {
 			if len(state.PeerCertificates) == 0 {

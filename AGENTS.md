@@ -57,7 +57,8 @@ go run ./cmd/cli send -h
 
 ## Go style
 
-- Run `gofmt`; exported packages, types, functions, and constants have doc comments.
+- Run `gofmt`; exported packages, types, functions, and constants have short doc comments.
+- Prefer clear names and structure over comments. Add a comment only for a non-obvious invariant, protocol or security constraint, or reason the code cannot express. Do not narrate control flow or restate code.
 - Wrap errors with `%w` and keep context. Do not log an error and continue on a boundary failure.
 - Use `log/slog` for logging; do not add a logging dependency.
 - Prefer table-driven tests for protocol validation and state transitions. Keep tests deterministic and isolated; use `t.Helper` in helpers.

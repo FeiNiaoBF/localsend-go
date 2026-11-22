@@ -7,9 +7,7 @@ import (
 	v2 "localsend-go/internal/protocol/v2"
 )
 
-// ReceiveState identifies a receive-session lifecycle event. Events are
-// notifications, not a log: consumers must reconcile with Sessions() when a
-// notification is lost.
+// ReceiveState is a notification; reconcile lost events from Sessions().
 type ReceiveState string
 
 const (
@@ -22,8 +20,7 @@ const (
 	ReceiveCancelled    ReceiveState = "cancelled"
 )
 
-// ReceiveEvent is the minimal receive-side event delivered to UI consumers.
-// The full file list is available from Sessions().
+// ReceiveEvent is a minimal receive-side event; Sessions() has the full list.
 type ReceiveEvent struct {
 	State             ReceiveState
 	SessionID         string
@@ -58,8 +55,7 @@ type ReceiveFile struct {
 	Err   error
 }
 
-// ReceiveSession is a point-in-time receive session snapshot. Files are sorted
-// by ID, and sessions are sorted by Started time.
+// ReceiveSession is a point-in-time snapshot sorted by start time.
 type ReceiveSession struct {
 	ID                string
 	SenderAlias       string
@@ -71,8 +67,7 @@ type ReceiveSession struct {
 	Err               error
 }
 
-// ReceiveEvents returns receive events. The channel is closed when the
-// service closes. A nil transfer service exposes no channel.
+// ReceiveEvents returns events; the channel closes with the service.
 func (s *Service) ReceiveEvents() <-chan ReceiveEvent {
 	return s.events
 }
@@ -86,7 +81,7 @@ func (s *Service) emitReceive(event ReceiveEvent) {
 	select {
 	case s.events <- event:
 	default:
-		// A slow UI must not block file I/O. Sessions() remains authoritative.
+		// Never block file I/O on a slow consumer.
 		s.log.Debug("Dropping receive event: event buffer full", "session", event.SessionID, "state", event.State)
 	}
 }
@@ -198,9 +193,7 @@ func (s *Service) cancelReceiveSession(sess *session, reason error) bool {
 	return true
 }
 
-// receiveProgressWriter throttles progress events to at most one per 250 ms or
-// 1 MiB, whichever comes first. It writes to the temporary file and checksum
-// writer as a single stream so progress counts bytes only once.
+// receiveProgressWriter emits at most one progress event per 250 ms or 1 MiB.
 type receiveProgressWriter struct {
 	writer    io.Writer
 	emit      func(int64)
@@ -230,8 +223,6 @@ func (s *Service) closeReceiveEvents() {
 	close(s.events)
 }
 
-// emitSessionReceive emits a session-level event with immutable sender
-// metadata filled in by the caller.
 func (s *Service) emitSessionReceive(sess *session, state ReceiveState) {
 	sess.mu.Lock()
 	stateErr := sess.stateErr

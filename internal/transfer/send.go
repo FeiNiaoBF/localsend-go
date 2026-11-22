@@ -53,8 +53,7 @@ func (a Address) valid() bool {
 	return a.Protocol.Valid() && a.IP.IsValid() && a.Port != 0
 }
 
-// Target is a peer selected for sending. Addresses are tried in order; HTTPS
-// addresses require a pinned certificate fingerprint.
+// Target is a peer selected for sending; HTTPS requires a pinned fingerprint.
 type Target struct {
 	Fingerprint string
 	Addresses   []Address
@@ -116,8 +115,7 @@ type FileResult struct {
 	Err      error
 }
 
-// SendResult records the selected address and per-file outcomes. Completed
-// files remain committed on the receiver even when a later file fails.
+// SendResult records per-file outcomes; completed files stay committed on failure.
 type SendResult struct {
 	SessionID string
 	Address   Address
@@ -165,8 +163,7 @@ func NewSender(identity *security.Identity, info v2.DeviceInfo, logger *slog.Log
 	return &Sender{identity: identity, info: info, log: logger}, nil
 }
 
-// Send prepares and uploads paths sequentially. A failure or cancellation
-// stops remaining files and attempts to cancel the receiver session.
+// Send uploads sequentially and cancels the session on failure or cancellation.
 func (s *Sender) Send(ctx context.Context, target Target, paths []string, onEvent func(SendEvent)) (SendResult, error) {
 	var result SendResult
 	emit := func(event SendEvent) {
@@ -526,9 +523,7 @@ func (s *Sender) uploadFile(ctx context.Context, client *http.Client, address Ad
 	if err != nil {
 		return 0, fmt.Errorf("create upload request: %w", err)
 	}
-	// http.NewRequest does not infer ContentLength for *os.File or a wrapper.
-	// An empty file must use NoBody so net/http emits Content-Length: 0 rather
-	// than switching to chunked encoding with an unknown length.
+	// Set length explicitly; empty files need NoBody to send Content-Length: 0.
 	if file.size == 0 {
 		request.Body = http.NoBody
 		request.ContentLength = 0

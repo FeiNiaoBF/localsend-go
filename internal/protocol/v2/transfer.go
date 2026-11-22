@@ -37,8 +37,7 @@ type FileMetadata struct {
 	Metadata *FileMetadataDetails `json:"metadata,omitempty"`
 }
 
-// FileMetadataDetails carries optional timestamps. The receiver currently
-// ignores them; they are accepted so official clients do not fail decoding.
+// FileMetadataDetails accepts timestamps that the receiver currently ignores.
 type FileMetadataDetails struct {
 	Modified string `json:"modified,omitempty"`
 	Accessed string `json:"accessed,omitempty"`
@@ -56,11 +55,9 @@ type PrepareUploadResponse struct {
 	Files     map[string]string `json:"files"`
 }
 
-// Validate checks the sender info and every file entry. Limits on file count
-// and total size belong to the receiver, not the wire format.
+// Validate checks sender info and file entries; size limits belong to the receiver.
 func (r PrepareUploadRequest) Validate() error {
-	// The fingerprint is ignored over HTTPS because the certificate wins, so a
-	// valid prepare request may omit it; the receiver falls back to the peer IP.
+	// HTTPS uses the certificate, so the request fingerprint may be absent.
 	if err := validateDeviceFields(r.Info.Alias, r.Info.Version, r.Info.DeviceModel, r.Info.DeviceType, r.Info.Fingerprint, false); err != nil {
 		return fmt.Errorf("info: %w", err)
 	}
@@ -112,8 +109,7 @@ func DecodePrepareUploadResponse(data []byte) (PrepareUploadResponse, error) {
 	return response, nil
 }
 
-// Validate checks one file's metadata. FileName must be a base name: receivers
-// treat it as untrusted input and resolve it inside their own directory.
+// Validate requires FileName to be a base name; receivers treat it as untrusted.
 func (f FileMetadata) Validate() error {
 	if f.FileName == "" {
 		return fmt.Errorf("fileName must not be empty")

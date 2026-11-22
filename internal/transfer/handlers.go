@@ -218,8 +218,7 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// A cancel request may arrive after the last read but before the rename.
-	// Do not publish a file the sender has already abandoned.
+	// Do not publish after a cancel that raced the final read.
 	if sess.ctx.Err() != nil {
 		s.failReceiveFile(sess, fileID, meta.FileName, fmt.Errorf("session was cancelled"))
 		http.Error(w, "session was cancelled", http.StatusConflict)

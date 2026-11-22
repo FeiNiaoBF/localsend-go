@@ -1,6 +1,4 @@
-// Package v2 implements the LocalSend protocol v2.2 wire types used for
-// discovery. The documentation revision is v2.2; the version string carried on
-// the wire is also "2.2" (official clients since LocalSend 1.18.0).
+// Package v2 implements the LocalSend v2.2 wire types; the wire version is "2.2".
 package v2
 
 import (
@@ -63,8 +61,7 @@ func (p *Protocol) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// DeviceType is a display-only category. Unknown values fall back to desktop,
-// as required by protocol section 7.1.
+// DeviceType is display-only; unknown values decode as desktop.
 type DeviceType string
 
 const (
@@ -106,8 +103,7 @@ func (d *DeviceType) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// DeviceInfo is the device information sent in multicast announcements and in
-// register requests. Port and Protocol describe the sender's HTTP server.
+// DeviceInfo is sent in announcements and register requests.
 type DeviceInfo struct {
 	Alias       string     `json:"alias"`
 	Version     string     `json:"version"`
@@ -133,8 +129,7 @@ func (d DeviceInfo) Validate() error {
 	return nil
 }
 
-// Announcement is a multicast UDP message. Announce is true for announcements
-// that expect a register request, and false for fallback responses.
+// Announcement is a multicast message; Announce=false marks a UDP fallback.
 type Announcement struct {
 	DeviceInfo
 	Announce bool `json:"announce"`
@@ -145,9 +140,7 @@ func (a Announcement) Validate() error {
 	return a.DeviceInfo.Validate()
 }
 
-// RegisterResponse is the reply to POST /api/localsend/v2/register. The port
-// and protocol are intentionally absent: the caller already knows the target it
-// registered with.
+// RegisterResponse omits port and protocol; the caller already knows them.
 type RegisterResponse struct {
 	Alias       string     `json:"alias"`
 	Version     string     `json:"version"`
@@ -157,9 +150,7 @@ type RegisterResponse struct {
 	Download    bool       `json:"download"`
 }
 
-// Validate checks the fields that are untrusted protocol input. The response
-// fingerprint is optional because HTTPS callers identify the peer by its
-// certificate instead.
+// Validate checks untrusted response fields; fingerprint is optional.
 func (r RegisterResponse) Validate() error {
 	return validateDeviceFields(r.Alias, r.Version, r.DeviceModel, r.DeviceType, r.Fingerprint, false)
 }
@@ -201,8 +192,7 @@ func containsControl(s string) bool {
 	return false
 }
 
-// DecodeAnnouncement parses one UDP datagram. The caller limits the datagram
-// size before calling it.
+// DecodeAnnouncement parses one UDP datagram.
 func DecodeAnnouncement(data []byte) (Announcement, error) {
 	var announcement Announcement
 	if err := json.Unmarshal(data, &announcement); err != nil {

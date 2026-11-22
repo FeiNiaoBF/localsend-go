@@ -42,14 +42,9 @@ type Device struct {
 	Fingerprint string        `json:"fingerprint"`
 	Download    bool          `json:"download"`
 
-	// Confirmed is true when the device answered over HTTP(S) register.
-	// Devices learned only from a fallback UDP response are not confirmed,
-	// and discovery alone never proves that file transfer will succeed.
+	// Confirmed means the device answered HTTP(S) register, not that transfer works.
 	Confirmed bool `json:"confirmed"`
-
-	// FingerprintVerified is true when Fingerprint came from a TLS certificate
-	// during register. An HTTP register can carry a self-reported fingerprint,
-	// so Confirmed alone is not sufficient to pin an HTTPS target.
+	// FingerprintVerified means Fingerprint came from a TLS certificate.
 	FingerprintVerified bool `json:"fingerprintVerified"`
 
 	Addresses []Address `json:"addresses"`
@@ -83,10 +78,7 @@ func NewStore(max int) *Store {
 	}
 }
 
-// Upsert merges d into the store. isNew reports whether the fingerprint was
-// new; changed reports whether anything visible changed (LastSeen alone does
-// not count). Existing devices keep all previously seen addresses and a
-// previous confirmation.
+// Upsert merges d; changed excludes LastSeen-only updates.
 func (s *Store) Upsert(d Device) (stored Device, isNew bool, changed bool, err error) {
 	if d.Fingerprint == "" {
 		return Device{}, false, false, fmt.Errorf("fingerprint must not be empty")
@@ -148,9 +140,7 @@ func (s *Store) Snapshot() []Device {
 	return result
 }
 
-// Touch refreshes the LastSeen timestamp of an existing device. It is used for
-// valid multicast announcements, which prove the peer is still present even
-// when the register request is still in flight or in cooldown.
+// Touch refreshes LastSeen for an existing device.
 func (s *Store) Touch(fingerprint string, at time.Time) bool {
 	if at.IsZero() {
 		at = time.Now()
@@ -168,9 +158,7 @@ func (s *Store) Touch(fingerprint string, at time.Time) bool {
 	return true
 }
 
-// RemoveExpired deletes devices last seen at or before cutoff and returns the
-// removed snapshots in fingerprint order. Callers emit one removal event per
-// returned device and use the store as the authoritative post-removal state.
+// RemoveExpired deletes devices at or before cutoff and returns them sorted.
 func (s *Store) RemoveExpired(cutoff time.Time) []Device {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -188,7 +176,7 @@ func (s *Store) RemoveExpired(cutoff time.Time) []Device {
 	return removed
 }
 
-// Len returns the number of stored devices.
+// Len returns the stored device count.
 func (s *Store) Len() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()

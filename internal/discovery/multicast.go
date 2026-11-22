@@ -12,9 +12,7 @@ import (
 	"golang.org/x/net/ipv4"
 )
 
-// multicastTransport owns one UDP socket bound to the multicast port. The
-// socket joins the group on every usable interface and is also the source of
-// announcements, so unicast fallback responses arrive on the same port.
+// multicastTransport owns one UDP socket joined on every usable interface.
 type multicastTransport struct {
 	pc     *ipv4.PacketConn
 	udp    *net.UDPConn
@@ -52,8 +50,7 @@ func openMulticast(port uint16, group netip.Addr, log *slog.Logger) (*multicastT
 		_ = udpConn.Close()
 		return nil, fmt.Errorf("set multicast TTL: %w", err)
 	}
-	// Loopback keeps several LocalSend processes on one host visible to each
-	// other. Own messages are filtered by fingerprint.
+	// Loopback keeps same-host processes visible; fingerprint filters self.
 	if err := pc.SetMulticastLoopback(true); err != nil {
 		_ = udpConn.Close()
 		return nil, fmt.Errorf("enable multicast loopback: %w", err)
@@ -155,8 +152,7 @@ func (m *multicastTransport) SendTo(payload []byte, address *net.UDPAddr) error 
 	return err
 }
 
-// ReadFrom reads one datagram. The returned address is the sender's UDP
-// address, which carries the source port used for fallback responses.
+// ReadFrom returns the sender's UDP address for fallback responses.
 func (m *multicastTransport) ReadFrom(buffer []byte) (int, *net.UDPAddr, error) {
 	n, _, source, err := m.pc.ReadFrom(buffer)
 	if err != nil {

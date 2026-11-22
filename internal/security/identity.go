@@ -1,5 +1,4 @@
-// Package security owns the LocalSend device identity and discovery TLS trust
-// policies.
+// Package security owns the LocalSend identity and TLS trust policies.
 package security
 
 import (
@@ -25,24 +24,19 @@ const (
 	keyFileName  = "key.pem"
 )
 
-// Identity is the self-signed TLS identity used for LocalSend discovery.
-// In HTTPS mode its SHA-256 fingerprint identifies this device and its
-// certificate is presented as a client certificate to other peers.
+// Identity is the self-signed LocalSend TLS identity.
 type Identity struct {
 	certificate tls.Certificate
 	fingerprint string
 }
 
-// GenerateIdentity creates an ephemeral self-signed identity. Use
-// LoadOrCreateIdentity to keep the fingerprint stable across restarts.
+// GenerateIdentity creates an ephemeral identity; LoadOrCreateIdentity persists it.
 func GenerateIdentity() (*Identity, error) {
 	identity, _, _, err := generateIdentityPEM()
 	return identity, err
 }
 
-// LoadOrCreateIdentity loads cert.pem and key.pem from dir. Missing files are
-// generated and written atomically; a partially present or unreadable pair is
-// an error rather than a silent replacement.
+// LoadOrCreateIdentity loads or atomically creates cert.pem and key.pem.
 func LoadOrCreateIdentity(dir string) (*Identity, error) {
 	if dir == "" {
 		return nil, fmt.Errorf("identity directory must not be empty")
@@ -84,8 +78,7 @@ func LoadOrCreateIdentity(dir string) (*Identity, error) {
 	return identity, nil
 }
 
-// Fingerprint returns the uppercase hex SHA-256 of the certificate in DER
-// form, matching the LocalSend HTTPS fingerprint format.
+// Fingerprint returns the uppercase hex SHA-256 of the DER certificate.
 func (i *Identity) Fingerprint() string {
 	return i.fingerprint
 }
@@ -185,8 +178,7 @@ func identityFromDER(der []byte, key *ecdsa.PrivateKey) (*Identity, error) {
 	}, nil
 }
 
-// Fingerprint returns the uppercase hex SHA-256 of a certificate in DER form,
-// matching the LocalSend HTTPS fingerprint format.
+// Fingerprint returns the uppercase hex SHA-256 of a DER certificate.
 func Fingerprint(der []byte) string {
 	sum := sha256.Sum256(der)
 	return strings.ToUpper(hex.EncodeToString(sum[:]))

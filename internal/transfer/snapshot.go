@@ -2,10 +2,7 @@ package transfer
 
 import "slices"
 
-// Sessions returns a snapshot of active and recently completed receive
-// sessions. Completed sessions remain until the existing session TTL expires;
-// cancelled sessions are removed immediately. The returned slices and file
-// entries are independent of internal session state.
+// Sessions returns a copy of active and recently completed sessions.
 func (s *Service) Sessions() []ReceiveSession {
 	s.mu.Lock()
 	sessions := make([]*session, 0, len(s.sessions))
@@ -18,8 +15,6 @@ func (s *Service) Sessions() []ReceiveSession {
 	for _, sess := range sessions {
 		snapshot := sess.snapshot()
 		if snapshot.State == ReceiveCancelled {
-			// Cancellation may remove the session just after the pointer was
-			// copied. Do not expose a cancelled session as live state.
 			continue
 		}
 		result = append(result, snapshot)

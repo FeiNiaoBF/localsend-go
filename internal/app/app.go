@@ -18,8 +18,7 @@ import (
 	"localsend-go/internal/transfer"
 )
 
-// Body deadlines are per handler: discovery bounds register bodies, and the
-// upload handler bounds idle time. A global ReadTimeout would cut long uploads.
+// Per-handler deadlines; a global ReadTimeout would cut long uploads.
 const (
 	maxHTTPConnections = 256
 	readHeaderTimeout  = 5 * time.Second
@@ -41,12 +40,10 @@ type Config struct {
 	MulticastPort  uint16
 	IdentityDir    string
 
-	// ReceiveDir enables the upload API. Empty disables receiving. Files are
-	// published into this directory after size and checksum verification.
+	// ReceiveDir enables the upload API; empty disables receiving.
 	ReceiveDir string
 
-	// AcceptTransfers grants every prepare-upload request. When false, the
-	// upload API answers 403.
+	// AcceptTransfers grants prepare-upload; false answers 403.
 	AcceptTransfers bool
 
 	RegisterTimeout  time.Duration
@@ -54,8 +51,7 @@ type Config struct {
 	Logger           *slog.Logger
 }
 
-// Event and Device are aliases so consumers can use app without importing
-// discovery for the read model.
+// Event and Device aliases keep consumers out of discovery for the read model.
 type (
 	Event          = discovery.Event
 	Device         = discovery.Device
@@ -92,16 +88,14 @@ const (
 	ReceiveFileStateFailed    = transfer.ReceiveFileStateFailed
 )
 
-// disabledReceiveEvents is closed so consumers can select on it without
-// special-casing a nil channel when receiving is disabled.
+// disabledReceiveEvents is closed so a select never blocks when receiving is off.
 var disabledReceiveEvents = func() <-chan ReceiveEvent {
 	ch := make(chan ReceiveEvent)
 	close(ch)
 	return ch
 }()
 
-// App owns the HTTP server, discovery, receive transfer, and their coordinated
-// lifecycle.
+// App owns the HTTP server, discovery, and receive transfer lifecycle.
 type App struct {
 	server    *httpserver.Server
 	discovery *discovery.Service
@@ -111,9 +105,7 @@ type App struct {
 	mux       *http.ServeMux
 }
 
-// New loads the identity, binds the register port, constructs discovery with the
-// actual port, and registers the discovery routes. On error, the bound listener
-// is released.
+// New loads identity, binds the listener, and registers the application routes.
 func New(cfg Config) (*App, error) {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
@@ -201,10 +193,7 @@ func New(cfg Config) (*App, error) {
 	}, nil
 }
 
-// Run starts the HTTP server, discovery, and receive transfer, and blocks until
-// ctx is cancelled or a component fails. Shutdown waits for discovery, then
-// transfer, then the HTTP server so incomplete files are cleaned before the
-// listener stops.
+// Run starts the components and stops discovery, transfer, then HTTP on exit.
 func (a *App) Run(ctx context.Context) error {
 	discoveryCtx, stopDiscovery := context.WithCancel(ctx)
 	serverCtx, stopServer := context.WithCancel(ctx)
@@ -278,8 +267,7 @@ func (a *App) Run(ctx context.Context) error {
 	return runErr
 }
 
-// Close releases the listener and receive sessions when Run will not be called.
-// It must not be called while Run is active.
+// Close releases the listener and receive sessions when Run is not active.
 func (a *App) Close() error {
 	if a.transfer != nil {
 		a.transfer.Close()
@@ -287,8 +275,7 @@ func (a *App) Close() error {
 	return a.server.Close()
 }
 
-// Send uploads paths to a resolved target. Events are delivered synchronously
-// from the goroutine calling Send.
+// Send uploads paths to a resolved target; events are delivered synchronously.
 func (a *App) Send(ctx context.Context, target Target, paths []string, onEvent func(SendEvent)) (SendResult, error) {
 	sender, err := transfer.NewSender(a.identity, a.Info(), a.log)
 	if err != nil {
@@ -307,9 +294,7 @@ func (a *App) Devices() []Device {
 	return a.discovery.Devices()
 }
 
-// ReceiveEvents returns receive-side events. When receiving is disabled it
-// returns an already closed channel, so a select receives immediately instead
-// of blocking forever.
+// ReceiveEvents returns a closed channel when receiving is disabled.
 func (a *App) ReceiveEvents() <-chan ReceiveEvent {
 	if a.transfer == nil {
 		return disabledReceiveEvents
@@ -317,9 +302,7 @@ func (a *App) ReceiveEvents() <-chan ReceiveEvent {
 	return a.transfer.ReceiveEvents()
 }
 
-// Sessions returns receive sessions, including recently completed sessions
-// until their TTL expires. It returns an empty slice when receiving is
-// disabled.
+// Sessions returns active and recently completed sessions.
 func (a *App) Sessions() []ReceiveSession {
 	if a.transfer == nil {
 		return []ReceiveSession{}

@@ -16,8 +16,7 @@ import (
 
 const targetSettleWindow = 500 * time.Millisecond
 
-// ResolveTarget resolves an alias, fingerprint, or explicit URL into a send
-// target. Alias resolution waits for discovery and rejects ambiguous names.
+// ResolveTarget resolves an alias, fingerprint, or URL; ambiguous aliases fail.
 func (a *App) ResolveTarget(ctx context.Context, ref, fingerprint string, timeout time.Duration) (Target, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {

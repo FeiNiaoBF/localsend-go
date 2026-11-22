@@ -267,6 +267,25 @@ func (b *blockingReadCloser) Read([]byte) (int, error) {
 
 func (b *blockingReadCloser) Close() error { return nil }
 
+func TestAcceptedAfterCancelIsNotEmitted(t *testing.T) {
+	service, _, _ := newTestService(t, Config{Accept: true})
+	sess, err := newSession(netip.MustParseAddr("192.168.1.20"), "fp", "fp", "sender", singleFile("a.txt", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := service.ReceiveEvents()
+	if !service.cancelReceiveSession(sess, errors.New("cancel")) {
+		t.Fatal("cancel did not win")
+	}
+	_ = waitReceiveState(t, events, ReceiveCancelled)
+	service.acceptReceiveSession(sess)
+	select {
+	case event := <-events:
+		t.Fatalf("accepted event after cancellation: %#v", event)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
 func TestMultiFileCancelDoesNotEmitLaterFileEvents(t *testing.T) {
 	service, _, _ := newTestService(t, Config{Accept: true})
 	files := map[string]v2.FileMetadata{

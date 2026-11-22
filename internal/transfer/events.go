@@ -94,6 +94,13 @@ func (s *Service) emitReceive(event ReceiveEvent) {
 func (s *Service) acceptReceiveSession(sess *session) {
 	sess.eventMu.Lock()
 	defer sess.eventMu.Unlock()
+
+	sess.mu.Lock()
+	canceled := sess.canceled
+	sess.mu.Unlock()
+	if canceled {
+		return
+	}
 	s.emitSessionReceive(sess, ReceiveAccepted)
 }
 

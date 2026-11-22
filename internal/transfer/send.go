@@ -27,11 +27,12 @@ import (
 )
 
 const (
-	sendPreflightTimeout = 3 * time.Second
-	sendPrepareTimeout   = 10 * time.Second
-	sendCancelTimeout    = 2 * time.Second
-	sendProgressInterval = 250 * time.Millisecond
-	maxSendResponseBody  = 64 << 10
+	sendPreflightTimeout      = 3 * time.Second
+	sendPrepareTimeout        = 40 * time.Second
+	sendResponseHeaderTimeout = 45 * time.Second
+	sendCancelTimeout         = 2 * time.Second
+	sendProgressInterval      = 250 * time.Millisecond
+	maxSendResponseBody       = 64 << 10
 )
 
 // Address is one endpoint offered by a send target.
@@ -317,7 +318,7 @@ func (s *Sender) clientFor(address Address, target Target) *http.Client {
 		Proxy:                 nil,
 		DialContext:           (&net.Dialer{Timeout: 3 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   5 * time.Second,
-		ResponseHeaderTimeout: 10 * time.Second,
+		ResponseHeaderTimeout: sendResponseHeaderTimeout,
 		ForceAttemptHTTP2:     false,
 		MaxIdleConns:          2,
 		MaxIdleConnsPerHost:   2,

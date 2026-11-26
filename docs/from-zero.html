@@ -1,0 +1,1383 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="localsend-go 从零导读：从命令行启动、局域网发现、接收协商到文件落盘和发送流程。">
+  <title>从零走一遍 · localsend-go</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --paper: #f5f5f5;
+      --paper-2: #ececec;
+      --surface: #ffffff;
+      --ink: #2d3142;
+      --muted: #4f5d75;
+      --soft: #5a6580;
+      --accent: #bf4520;
+      --accent-tint: rgba(191, 69, 32, 0.08);
+      --link: #2e5aa8;
+      --rule: rgba(45, 49, 66, 0.12);
+      --rule-strong: #bfc0c0;
+      --success: #3f6b52;
+      --warning: #8a5a20;
+      --font-sans: "Geist", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-serif: "Instrument Serif", "Noto Serif SC", "Songti SC", "SimSun", serif;
+      --font-mono: "Geist Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+      --sidebar: 248px;
+      --content: 920px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 2rem; overflow-x: clip; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      overflow-x: clip;
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.75;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+    a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
+    a:hover { color: var(--accent); }
+    button, a { -webkit-tap-highlight-color: transparent; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+    .progress {
+      position: fixed;
+      inset: 0 auto auto 0;
+      z-index: 20;
+      height: 2px;
+      width: 0;
+      background: var(--accent);
+      transition: width 120ms linear;
+    }
+
+    .shell {
+      width: min(100% - 48px, 1360px);
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: var(--sidebar) minmax(0, var(--content));
+      gap: clamp(32px, 6vw, 88px);
+      justify-content: center;
+    }
+
+    .sidebar {
+      position: sticky;
+      top: 0;
+      align-self: start;
+      height: 100vh;
+      padding: 40px 28px 32px 0;
+      border-right: 1px solid var(--rule);
+      display: flex;
+      flex-direction: column;
+      gap: 32px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--ink);
+      text-decoration: none;
+      line-height: 1.15;
+    }
+    .brand:hover { color: var(--ink); }
+    .brand-mark {
+      width: 36px;
+      height: 36px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--ink);
+      border-radius: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+    }
+    .brand-title { font-weight: 600; font-size: 0.9rem; }
+    .brand-sub {
+      display: block;
+      margin-top: 2px;
+      font-family: var(--font-mono);
+      font-size: 0.64rem;
+      font-weight: 400;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .toc {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-size: 0.82rem;
+    }
+    .toc a {
+      display: flex;
+      gap: 10px;
+      align-items: baseline;
+      padding: 7px 10px 7px 0;
+      color: var(--muted);
+      text-decoration: none;
+      border-left: 2px solid transparent;
+      padding-left: 12px;
+      transition: color 140ms ease, border-color 140ms ease;
+    }
+    .toc a:hover { color: var(--ink); }
+    .toc a.active { color: var(--ink); border-left-color: var(--accent); }
+    .toc .num {
+      font-family: var(--font-mono);
+      font-size: 0.62rem;
+      color: var(--soft);
+      letter-spacing: 0.04em;
+      min-width: 1.5em;
+    }
+
+    .sidebar-note {
+      margin-top: auto;
+      padding-top: 20px;
+      border-top: 1px solid var(--rule);
+      font-family: var(--font-mono);
+      font-size: 0.64rem;
+      line-height: 1.7;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+    }
+    .status-dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      margin-right: 7px;
+      border-radius: 50%;
+      background: var(--success);
+      vertical-align: 1px;
+    }
+
+    main {
+      min-width: 0;
+      padding: 56px 0 96px;
+    }
+
+    .hero {
+      padding: 28px 0 56px;
+      border-bottom: 1px solid var(--rule);
+    }
+    .eyebrow, .kicker {
+      margin: 0;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 500;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    h1 {
+      margin: 18px 0 18px;
+      font-family: var(--font-serif);
+      font-size: clamp(2.6rem, 6vw, 5.1rem);
+      font-weight: 400;
+      line-height: 1.05;
+      letter-spacing: -0.035em;
+      color: var(--ink);
+    }
+    h1 em { font-style: italic; color: var(--accent); }
+    .lede {
+      max-width: 68ch;
+      margin: 0;
+      font-size: clamp(1rem, 1.4vw, 1.12rem);
+      line-height: 1.8;
+      color: var(--muted);
+    }
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 24px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 9px;
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      background: var(--surface);
+      font-family: var(--font-mono);
+      font-size: 0.64rem;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .badge strong { color: var(--ink); font-weight: 500; }
+    .badge.accent { border-color: rgba(191,69,32,0.28); background: var(--accent-tint); color: var(--accent); }
+    .badge.warn { border-color: rgba(138,90,32,0.28); color: var(--warning); }
+
+    section { padding: 64px 0 8px; border-bottom: 1px solid var(--rule); }
+    section:last-of-type { border-bottom: 0; }
+    .section-head {
+      display: flex;
+      gap: 18px;
+      align-items: baseline;
+      margin-bottom: 22px;
+    }
+    .section-head .kicker { min-width: 2.2em; color: var(--soft); }
+    h2 {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: clamp(1.8rem, 3.4vw, 2.8rem);
+      font-weight: 400;
+      line-height: 1.12;
+      letter-spacing: -0.025em;
+    }
+    h3 {
+      margin: 34px 0 10px;
+      font-size: 1.05rem;
+      line-height: 1.4;
+      letter-spacing: -0.01em;
+    }
+    h4 {
+      margin: 22px 0 8px;
+      font-size: 0.86rem;
+      letter-spacing: 0.01em;
+      color: var(--ink);
+    }
+    p { margin: 0 0 14px; }
+    .section-intro {
+      max-width: 74ch;
+      color: var(--muted);
+      font-size: 1.02rem;
+    }
+    .muted { color: var(--muted); }
+    .small { font-size: 0.82rem; }
+    .mono { font-family: var(--font-mono); }
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.86em;
+      padding: 0.13em 0.34em;
+      border: 1px solid var(--rule);
+      border-radius: 3px;
+      background: var(--surface);
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    pre {
+      margin: 16px 0 22px;
+      overflow-x: auto;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      background: var(--surface);
+      padding: 18px 20px;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      line-height: 1.7;
+      color: var(--ink);
+      tab-size: 2;
+    }
+    pre code { border: 0; padding: 0; background: none; white-space: pre; font-size: inherit; }
+    p code, li code, td code, th code, .card code, .callout code, .wiring code, .exercise code {
+      white-space: normal;
+      overflow-wrap: break-word;
+    }
+    .code-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: center;
+      margin: 22px 0 -16px;
+      padding: 9px 12px;
+      border: 1px solid var(--rule);
+      border-bottom: 0;
+      border-radius: 6px 6px 0 0;
+      background: var(--paper-2);
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      color: var(--muted);
+    }
+    .code-head + pre { margin-top: 0; border-radius: 0 0 6px 6px; }
+
+    .callout {
+      margin: 22px 0;
+      padding: 16px 18px;
+      border: 1px solid var(--rule);
+      border-left: 3px solid var(--muted);
+      border-radius: 0 6px 6px 0;
+      background: var(--surface);
+      font-size: 0.92rem;
+      line-height: 1.75;
+    }
+    .callout p:last-child { margin-bottom: 0; }
+    .callout .callout-title {
+      display: block;
+      margin-bottom: 5px;
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .callout.accent { border-left-color: var(--accent); background: var(--accent-tint); }
+    .callout.accent .callout-title { color: var(--accent); }
+    .callout.warn { border-left-color: var(--warning); }
+    .callout.warn .callout-title { color: var(--warning); }
+    .callout.ok { border-left-color: var(--success); }
+    .callout.ok .callout-title { color: var(--success); }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+      gap: 18px;
+      margin: 18px 0 8px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin: 18px 0 8px;
+    }
+    .card {
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      background: var(--surface);
+      padding: 18px 18px 16px;
+    }
+    .card h3, .card h4 { margin-top: 0; }
+    .card p:last-child { margin-bottom: 0; }
+    .card .card-label {
+      display: block;
+      margin-bottom: 8px;
+      font-family: var(--font-mono);
+      font-size: 0.62rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--soft);
+    }
+    .card.accent { border-color: rgba(191,69,32,0.3); background: var(--accent-tint); }
+    .card.quiet { background: var(--paper-2); }
+
+    .table-wrap { margin: 18px 0 22px; overflow-x: auto; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; line-height: 1.55; }
+    th, td { padding: 11px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
+    th { font-family: var(--font-mono); font-size: 0.62rem; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--soft); background: var(--paper-2); }
+    tr:last-child td { border-bottom: 0; }
+    td code { white-space: normal; }
+
+    .diagram-card {
+      margin: 22px 0 26px;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      background: var(--surface);
+      overflow: hidden;
+    }
+    .diagram-card .diagram-caption {
+      margin: 0;
+      padding: 13px 18px 14px;
+      border-top: 1px solid var(--rule);
+      font-size: 0.76rem;
+      line-height: 1.6;
+      color: var(--muted);
+    }
+    .diagram-scroll { overflow-x: auto; padding: 14px 16px 0; }
+    .diagram-scroll svg { display: block; width: 100%; min-width: 720px; height: auto; }
+    .diagram-card.wide .diagram-scroll svg { min-width: 780px; }
+    .svg-node { fill: var(--surface); stroke: var(--ink); stroke-width: 1; }
+    .svg-node-soft { fill: var(--paper-2); stroke: var(--soft); stroke-width: 1; }
+    .svg-node-accent { fill: var(--accent-tint); stroke: var(--accent); stroke-width: 1; }
+    .svg-zone { fill: rgba(45,49,66,0.018); stroke: var(--rule); stroke-width: 1; stroke-dasharray: 4 4; }
+    .svg-name { fill: var(--ink); font-family: var(--font-sans); font-size: 13px; font-weight: 600; }
+    .svg-sub { fill: var(--muted); font-family: var(--font-mono); font-size: 8.5px; }
+    .svg-label { fill: var(--soft); font-family: var(--font-mono); font-size: 8px; letter-spacing: 0.06em; }
+    .svg-label-accent { fill: var(--accent); font-family: var(--font-mono); font-size: 8px; letter-spacing: 0.06em; }
+    .svg-arrow { fill: none; stroke: var(--muted); stroke-width: 1.1; }
+    .svg-arrow-link { fill: none; stroke: var(--link); stroke-width: 1.1; }
+    .svg-arrow-accent { fill: none; stroke: var(--accent); stroke-width: 1.3; }
+    .svg-arrow-dashed { stroke-dasharray: 5 4; }
+    .svg-arrowhead { fill: var(--muted); }
+    .svg-arrowhead-link { fill: var(--link); }
+    .svg-arrowhead-accent { fill: var(--accent); }
+    .svg-mask { fill: var(--surface); }
+    .svg-lifeline { stroke: var(--rule-strong); stroke-width: 1; stroke-dasharray: 3 4; }
+    .svg-bg { fill: var(--surface); }
+
+    .state-flow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: stretch;
+      gap: 8px;
+      margin: 18px 0 10px;
+    }
+    .state {
+      flex: 1 1 150px;
+      min-width: 132px;
+      padding: 12px 13px;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      background: var(--surface);
+    }
+    .state strong {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      color: var(--ink);
+    }
+    .state span { display: block; margin-top: 4px; font-size: 0.72rem; line-height: 1.5; color: var(--muted); }
+    .state.accent { border-color: rgba(191,69,32,0.3); background: var(--accent-tint); }
+    .state.accent strong { color: var(--accent); }
+    .state.terminal { background: var(--paper-2); }
+    .flow-arrow {
+      align-self: center;
+      color: var(--soft);
+      font-family: var(--font-mono);
+      font-size: 0.9rem;
+    }
+    .branch-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 18px;
+      margin: 10px 0 20px;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--muted);
+    }
+    .branch-row b { font-weight: 500; color: var(--ink); }
+
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+      margin: 18px 0 22px;
+    }
+    .pipe-step {
+      position: relative;
+      padding: 13px 12px;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      background: var(--surface);
+    }
+    .pipe-step:not(:last-child)::after {
+      content: "→";
+      position: absolute;
+      right: -12px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--soft);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      z-index: 1;
+    }
+    .pipe-step strong { display: block; font-family: var(--font-mono); font-size: 0.7rem; font-weight: 500; }
+    .pipe-step span { display: block; margin-top: 4px; font-size: 0.72rem; line-height: 1.5; color: var(--muted); }
+
+    .wiring {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr) 26px minmax(0, 1fr);
+      align-items: center;
+      gap: 8px;
+      margin: 18px 0 22px;
+    }
+    .wire-box {
+      padding: 14px;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      background: var(--surface);
+    }
+    .wire-box.done { border-color: rgba(63,107,82,0.35); background: rgba(63,107,82,0.05); }
+    .wire-box.missing { border-style: dashed; background: var(--paper-2); }
+    .wire-box strong { display: block; font-size: 0.8rem; }
+    .wire-box span { display: block; margin-top: 4px; font-size: 0.7rem; line-height: 1.5; color: var(--muted); }
+    .wire-arrow { text-align: center; color: var(--soft); font-family: var(--font-mono); }
+    .wire-arrow.missing { color: var(--warning); }
+
+    .status {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+    .status.live { color: var(--success); background: rgba(63,107,82,0.1); }
+    .status.partial { color: var(--warning); background: rgba(138,90,32,0.1); }
+    .status.plan { color: var(--muted); background: var(--paper-2); }
+
+    .reading-list {
+      counter-reset: reading;
+      list-style: none;
+      padding: 0;
+      margin: 18px 0 8px;
+      display: grid;
+      gap: 10px;
+    }
+    .reading-list li {
+      counter-increment: reading;
+      position: relative;
+      padding: 14px 16px 14px 52px;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      background: var(--surface);
+    }
+    .reading-list li::before {
+      content: counter(reading, decimal-leading-zero);
+      position: absolute;
+      left: 16px;
+      top: 15px;
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      color: var(--accent);
+    }
+    .reading-list strong { display: block; font-size: 0.9rem; }
+    .reading-list span { display: block; margin-top: 3px; font-size: 0.78rem; line-height: 1.6; color: var(--muted); }
+    .reading-list code { font-size: 0.78rem; }
+
+    .exercise-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin: 18px 0 8px;
+    }
+    .exercise {
+      padding: 18px;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      background: var(--surface);
+    }
+    .exercise .ex-num { font-family: var(--font-mono); font-size: 0.62rem; color: var(--accent); letter-spacing: 0.08em; }
+    .exercise h3 { margin: 8px 0 6px; font-size: 0.92rem; }
+    .exercise p { font-size: 0.8rem; line-height: 1.65; color: var(--muted); }
+    .exercise p:last-child { margin-bottom: 0; }
+
+    .footer {
+      margin-top: 58px;
+      padding-top: 22px;
+      border-top: 1px solid var(--rule);
+      font-size: 0.76rem;
+      line-height: 1.8;
+      color: var(--muted);
+    }
+    .footer strong { color: var(--ink); font-weight: 500; }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0 14px; }
+    .footer-links a { font-family: var(--font-mono); font-size: 0.68rem; }
+
+    .no-wrap { white-space: nowrap; }
+    .lead-in { margin-top: -4px; color: var(--muted); font-size: 0.92rem; }
+
+    @media (max-width: 1080px) {
+      :root { --sidebar: 220px; }
+      .shell { width: min(100% - 36px, 1160px); gap: 36px; }
+      .grid-3, .exercise-grid { grid-template-columns: 1fr; }
+      .pipeline { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .pipe-step:not(:last-child)::after { display: none; }
+    }
+
+    @media (max-width: 860px) {
+      html { scroll-padding-top: 108px; }
+      .shell { display: block; width: min(100% - 32px, 760px); }
+      .sidebar {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        height: auto;
+        padding: 12px 0;
+        margin: 0 -16px;
+        border-right: 0;
+        border-bottom: 1px solid var(--rule);
+        background: color-mix(in srgb, var(--paper) 94%, transparent);
+        backdrop-filter: blur(10px);
+        display: block;
+      }
+      .brand { padding: 0 16px; }
+      .brand-mark { width: 30px; height: 30px; }
+      .toc {
+        display: flex;
+        flex-direction: row;
+        gap: 4px;
+        overflow-x: auto;
+        padding: 10px 16px 0;
+        scrollbar-width: none;
+      }
+      .toc::-webkit-scrollbar { display: none; }
+      .toc a { border-left: 0; border-bottom: 2px solid transparent; padding: 4px 8px; white-space: nowrap; }
+      .toc a.active { border-left: 0; border-bottom-color: var(--accent); }
+      .sidebar-note { display: none; }
+      main { padding-top: 28px; }
+      .hero { padding-top: 24px; }
+      .grid-2 { grid-template-columns: 1fr; }
+      .wiring { grid-template-columns: 1fr; }
+      .wire-arrow { transform: rotate(90deg); }
+      .section-head { gap: 12px; }
+    }
+
+    @media (max-width: 560px) {
+      body { font-size: 15px; }
+      h1 { font-size: 2.7rem; }
+      .hero { padding-bottom: 38px; }
+      section { padding-top: 48px; }
+      .diagram-scroll { padding: 10px 10px 0; }
+      .diagram-scroll svg { min-width: 660px; }
+      .chart-hint { font-size: 0.7rem; }
+      .pipeline { grid-template-columns: 1fr 1fr; }
+      .state { flex-basis: 100%; }
+      .flow-arrow { display: none; }
+      .badge { font-size: 0.6rem; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .progress, .toc a { transition: none; }
+    }
+
+    @media print {
+      .progress, .sidebar { display: none; }
+      .shell { display: block; width: 100%; }
+      main { padding: 0; }
+      a { color: var(--ink); text-decoration: none; }
+      section { break-inside: avoid; }
+      pre { white-space: pre-wrap; }
+      .diagram-scroll { overflow: visible; }
+      .diagram-scroll svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="progress" id="progress" aria-hidden="true"></div>
+
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#top" aria-label="回到开头">
+        <span class="brand-mark">LS</span>
+        <span>
+          <span class="brand-title">localsend-go</span>
+          <span class="brand-sub">guided tour</span>
+        </span>
+      </a>
+      <nav class="toc" id="toc" aria-label="目录">
+        <a href="#overview"><span class="num">01</span>先建立画面</a>
+        <a href="#basics"><span class="num">02</span>网络与 Go 速查</a>
+        <a href="#map"><span class="num">03</span>项目地图</a>
+        <a href="#startup"><span class="num">04</span>启动</a>
+        <a href="#discovery"><span class="num">05</span>发现</a>
+        <a href="#receive"><span class="num">06</span>接收</a>
+        <a href="#send"><span class="num">07</span>发送</a>
+        <a href="#state"><span class="num">08</span>安全与状态</a>
+        <a href="#current"><span class="num">09</span>当前状态</a>
+        <a href="#reading"><span class="num">10</span>阅读路线</a>
+        <a href="#practice"><span class="num">11</span>练习</a>
+      </nav>
+      <div class="sidebar-note">
+        <span class="status-dot"></span>当前代码 · 2026-11-26<br>
+        导读，不是协议契约。以 docs/ 下的正式文档为准。
+      </div>
+    </aside>
+
+    <main id="top">
+      <header class="hero">
+        <p class="eyebrow">Guided tour / localsend-go</p>
+        <h1>从一次回车，<br>到一个文件<em>落盘</em></h1>
+        <p class="lede">
+          这是一条写给“完全不懂 Go、也不懂网络”的读者的项目路线。你不需要先读完所有代码。
+          我们从一个命令开始，经过局域网发现、HTTP 协商、临时文件校验，走到文件出现在接收目录。
+        </p>
+        <div class="hero-meta" aria-label="本文范围">
+          <span class="badge"><strong>读者</strong> 新加入的开发者</span>
+          <span class="badge"><strong>主线</strong> 发现 · 接收 · 发送</span>
+          <span class="badge accent">当前 CLI：自动接受或拒绝</span>
+          <span class="badge warn">S12 ask：核心已写，入口未接</span>
+        </div>
+      </header>
+
+      <section id="overview">
+        <div class="section-head">
+          <p class="kicker">01</p>
+          <h2>先建立画面：两个人，一个房间</h2>
+        </div>
+        <p class="section-intro">
+          先不要想“模块”“接口”“并发”。先想两台设备在同一个局域网里如何完成一次交接。
+        </p>
+
+        <div class="grid-2">
+          <div class="card accent">
+            <span class="card-label">一句话</span>
+            <p><strong>A 先喊：“我在这里。”</strong> B 听到后，用 HTTP 交换名片。A 想发文件时先问 B 同不同意；B 同意后给每份文件一张取件票；A 凭票上传；B 写临时文件、校验、改名，最后文件出现。</p>
+          </div>
+          <div class="card quiet">
+            <span class="card-label">四个动作</span>
+            <p><strong>1. 发现</strong>：UDP 组播公告 + HTTP 注册。</p>
+            <p><strong>2. 协商</strong>：<code>prepare-upload</code> 说明文件列表和大小。</p>
+            <p><strong>3. 上传</strong>：<code>upload</code> 带 session、file id、token。</p>
+            <p><strong>4. 发布</strong>：临时文件 → 校验 → rename。</p>
+          </div>
+        </div>
+
+        <div class="callout">
+          <span class="callout-title">阅读提示</span>
+          本文会同时讲“当前代码”与“未来为 UI 预留的代码”。两者混在一起，正是项目看起来比实际复杂的原因。
+          第 09 节会把这件事单独说清楚。
+        </div>
+      </section>
+
+      <section id="basics">
+        <div class="section-head">
+          <p class="kicker">02</p>
+          <h2>网络与 Go 的最小速查</h2>
+        </div>
+        <p class="section-intro">
+          你不需要先成为网络工程师。下面这些词，能在本项目里对上号就够开始阅读。
+        </p>
+
+        <div class="grid-2">
+          <div>
+            <h3>网络词</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>词</th><th>白话</th><th>项目里的位置</th></tr></thead>
+                <tbody>
+                  <tr><td><strong>IP 地址</strong></td><td>设备在局域网里的门牌号。</td><td><code>192.168.1.20</code></td></tr>
+                  <tr><td><strong>端口</strong></td><td>门牌号上的房间号。</td><td>默认 <code>53317</code></td></tr>
+                  <tr><td><strong>UDP</strong></td><td>像寄明信片：便宜、快，不保证送到。</td><td>设备公告、发现</td></tr>
+                  <tr><td><strong>TCP</strong></td><td>像打电话：先接通，按顺序送到。</td><td>HTTP 文件传输</td></tr>
+                  <tr><td><strong>HTTP</strong></td><td>一问一答的说话方式。</td><td><code>/register</code>、<code>/upload</code></td></tr>
+                  <tr><td><strong>HTTPS</strong></td><td>HTTP 外面套 TLS，加密并校验身份。</td><td>默认协议</td></tr>
+                  <tr><td><strong>组播</strong></td><td>对着一个“群组”喊，加入群组的人都能听到。</td><td><code>224.0.0.167:53317</code></td></tr>
+                  <tr><td><strong>证书指纹</strong></td><td>证书内容的 SHA-256，像身份证摘要。</td><td>确认“还是那台设备”</td></tr>
+                  <tr><td><strong>Token</strong></td><td>一次传输中，某个文件的取件票。</td><td>上传时必须带</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="callout">
+              <span class="callout-title">关键区别</span>
+              UDP 组播不是“扫描整个网段”。它只把消息发给加入了同一个组播组的设备。UDP 也不可靠，
+              所以项目会重复公告；只有 HTTP 注册成功，设备才会被标记为 <code>Confirmed</code>。
+            </div>
+          </div>
+
+          <div>
+            <h3>Go 词</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>语法</th><th>你先这样理解</th></tr></thead>
+                <tbody>
+                  <tr><td><code>package</code></td><td>同目录的一组代码。本项目用 <code>internal/</code> 表示“只供本仓库使用”。</td></tr>
+                  <tr><td><code>struct</code></td><td>一组字段，像一张表单。配置和会话都是 struct。</td></tr>
+                  <tr><td><code>func</code></td><td>函数。Go 的函数经常返回 <code>(结果, error)</code>。</td></tr>
+                  <tr><td><code>defer</code></td><td>函数退出前执行。常用于关闭文件、释放锁。</td></tr>
+                  <tr><td><code>go f()</code></td><td>让 <code>f</code> 在后台并发运行，叫 goroutine。</td></tr>
+                  <tr><td><code>chan</code></td><td>协程之间传消息的管道。事件通道就是它。</td></tr>
+                  <tr><td><code>context</code></td><td>取消信号和超时。Ctrl+C 会取消根 context。</td></tr>
+                  <tr><td><code>sync.Mutex</code></td><td>互斥锁，保护共享状态。</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="callout ok">
+              <span class="callout-title">阅读策略</span>
+              先读懂 <code>main → app.New → app.Run</code>。看到 <code>go func</code> 先把它当作“后台任务”，
+              看到 <code>defer</code> 先当作“收尾”，看到 <code>context</code> 先当作“取消开关”。
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="map">
+        <div class="section-head">
+          <p class="kicker">03</p>
+          <h2>项目地图：五个盒子，三条主线</h2>
+        </div>
+        <p class="section-intro">
+          目录树不是架构。真正需要先记住的是：命令行把组件装起来，功能包负责发现、接收、发送，协议和安全是叶子。
+        </p>
+
+        <div class="diagram-card wide">
+          <div class="diagram-scroll">
+            <svg viewBox="0 0 900 370" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="map-title map-desc">
+              <title id="map-title">localsend-go 的主要组件与依赖方向</title>
+              <desc id="map-desc">命令行调用 app 组装层；app 启动 httpserver、discovery 和 transfer；discovery 与 transfer 通过 protocol/v2 和 security 处理协议与信任。</desc>
+              <defs>
+                <marker id="map-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 z" class="svg-arrowhead"/></marker>
+                <marker id="map-arrow-dashed" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 z" class="svg-arrowhead"/></marker>
+              </defs>
+
+              <rect width="900" height="370" class="svg-bg"/>
+
+              <path d="M180 187 H230" class="svg-arrow" marker-end="url(#map-arrow)"/>
+              <path d="M380 174 H420 Q428 174 428 166 V84 Q428 76 436 76 H460" class="svg-arrow" marker-end="url(#map-arrow)"/>
+              <path d="M380 187 H460" class="svg-arrow" marker-end="url(#map-arrow)"/>
+              <path d="M380 200 H420 Q428 200 428 208 V292 Q428 300 436 300 H460" class="svg-arrow" marker-end="url(#map-arrow)"/>
+              <path d="M610 174 H644 Q652 174 652 182 V196 Q652 204 660 204 H690" class="svg-arrow svg-arrow-dashed" marker-end="url(#map-arrow-dashed)"/>
+              <path d="M610 300 H644 Q652 300 652 292 V254 Q652 246 660 246 H690" class="svg-arrow svg-arrow-dashed" marker-end="url(#map-arrow-dashed)"/>
+
+              <rect x="30" y="155" width="150" height="64" rx="6" class="svg-node"/>
+              <text x="105" y="181" text-anchor="middle" class="svg-name">cmd/cli</text>
+              <text x="105" y="198" text-anchor="middle" class="svg-sub">参数 · 启动 · 打印</text>
+
+              <rect x="230" y="155" width="150" height="64" rx="6" class="svg-node-accent"/>
+              <text x="305" y="181" text-anchor="middle" class="svg-name">internal/app</text>
+              <text x="305" y="198" text-anchor="middle" class="svg-sub">组装 · 路由 · 生命周期</text>
+
+              <rect x="460" y="44" width="150" height="64" rx="6" class="svg-node"/>
+              <text x="535" y="70" text-anchor="middle" class="svg-name">httpserver</text>
+              <text x="535" y="87" text-anchor="middle" class="svg-sub">监听 · TLS · 连接数</text>
+
+              <rect x="460" y="155" width="150" height="64" rx="6" class="svg-node"/>
+              <text x="535" y="181" text-anchor="middle" class="svg-name">discovery</text>
+              <text x="535" y="198" text-anchor="middle" class="svg-sub">组播 · 注册 · 设备表</text>
+
+              <rect x="460" y="268" width="150" height="64" rx="6" class="svg-node"/>
+              <text x="535" y="294" text-anchor="middle" class="svg-name">transfer</text>
+              <text x="535" y="311" text-anchor="middle" class="svg-sub">会话 · 上传 · 发送</text>
+
+              <rect x="690" y="184" width="180" height="82" rx="6" class="svg-zone"/>
+              <text x="780" y="210" text-anchor="middle" class="svg-name">protocol/v2</text>
+              <text x="780" y="227" text-anchor="middle" class="svg-sub">wire 类型 · 字段校验</text>
+              <text x="780" y="251" text-anchor="middle" class="svg-name">security</text>
+              <text x="780" y="266" text-anchor="middle" class="svg-sub">证书 · 指纹 · TLS 策略</text>
+              <text x="690" y="300" class="svg-label">叶子包：不反向依赖功能包</text>
+            </svg>
+          </div>
+          <p class="diagram-caption">实线表示启动、调用或路由注册；虚线表示功能包对协议和信任工具的依赖。图只保留主线，省略了按模块分文件后的细节。</p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>目录</th><th>它的职责</th><th>什么时候看</th></tr></thead>
+            <tbody>
+              <tr><td><code>cmd/cli</code></td><td>解析命令、构造 app、打印设备/发送事件。</td><td>想知道用户怎么进入项目。</td></tr>
+              <tr><td><code>internal/app</code></td><td>组合根：加载身份、绑定端口、注册路由、管理启动/关停。</td><td>想知道组件怎么连接。</td></tr>
+              <tr><td><code>internal/httpserver</code></td><td>TCP 监听、TLS 包装、连接数限制。</td><td>想知道端口和 HTTPS 怎么起来。</td></tr>
+              <tr><td><code>internal/discovery</code></td><td>UDP 组播、HTTP 注册、设备表和过期。</td><td>想知道设备列表从哪里来。</td></tr>
+              <tr><td><code>internal/transfer</code></td><td>接收会话、Token、临时文件、校验、发送。</td><td>想知道文件怎么进出。</td></tr>
+              <tr><td><code>internal/protocol/v2</code></td><td>v2.2 JSON 类型、解码和字段约束。</td><td>想改协议字段或错误处理。</td></tr>
+              <tr><td><code>internal/security</code></td><td>自签名身份、指纹、TLS 信任策略。</td><td>想改证书或信任边界。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="startup">
+        <div class="section-head">
+          <p class="kicker">04</p>
+          <h2>启动：一次回车之后发生什么</h2>
+        </div>
+        <p class="section-intro">
+          用户只看见一行命令。程序内部先做参数检查，再构造三个后台组件，最后等待 Ctrl+C 或组件失败。
+        </p>
+
+        <div class="code-head"><span>cmd/cli/main.go:23</span><span>入口分发</span></div>
+        <pre><code>func main() {
+    os.Exit(run())
+}
+
+func run() int {
+    if len(os.Args) &gt; 1 {
+        switch os.Args[1] {
+        case "send":
+            return runSend(os.Args[2:])
+        case "discover":
+            // 去掉 "discover"，走默认发现流程
+        }
+    }
+    return runDiscover()
+}</code></pre>
+
+        <p class="lead-in">
+          所以同一个二进制有三种入口：默认 <code>discover</code>、显式 <code>discover</code>、以及 <code>send</code>。
+          发送和接收不是两个程序，而是同一个 app 的两种启动方式。
+        </p>
+
+        <div class="grid-2">
+          <div>
+            <h3>1. 准备参数</h3>
+            <p><code>runDiscover</code> 读取别名、端口、组播地址、HTTPS、接收目录和 <code>-accept</code>。它先检查明显无效的值，例如端口越界、组播地址不是 IPv4 组播。</p>
+            <h3>2. 构造 app</h3>
+            <p><code>app.New</code> 做顺序很明确的五件事：加载身份、绑定 HTTPS 监听、构造 discovery、注册 HTTP 路由、按需构造 transfer。任何一步失败，已经打开的资源会关闭。</p>
+            <h3>3. 启动</h3>
+            <p><code>app.Run</code> 同时启动 HTTP server、discovery 和可选的 transfer。任意一个失败，或者用户按 Ctrl+C，都会进入关停流程。</p>
+          </div>
+          <div class="card">
+            <span class="card-label">为什么要先绑定端口</span>
+            <p>discovery 要在公告里写自己的 HTTP 端口。先让操作系统分配端口，拿到真实端口，再构造 discovery，公告里的端口才不会和实际监听端口不一致。</p>
+            <p>如果使用 <code>-port 0</code>，这一点尤其重要。</p>
+          </div>
+        </div>
+
+        <div class="code-head"><span>internal/app/app.go:109</span><span>组装根的关键顺序</span></div>
+        <pre><code>identity, err := security.LoadOrCreateIdentity(cfg.IdentityDir)
+
+server, err := httpserver.New(httpserver.Config{
+    Port: cfg.Port,
+    TLSConfig: tlsConfig,
+    // 连接数、头部超时、空闲超时
+})
+
+discoveryService, err := discovery.New(discovery.Config{
+    Alias: cfg.Alias,
+    Port: server.Port(),
+    Identity: identity,
+    MulticastGroup: cfg.MulticastGroup,
+    // ...
+})
+
+mux := http.NewServeMux()
+discoveryService.RegisterRoutes(mux)
+
+if cfg.ReceiveDir != "" {
+    transferService, err = transfer.New(transfer.Config{
+        ReceiveDir: cfg.ReceiveDir,
+        Accept: cfg.AcceptTransfers,
+    })
+    transferService.RegisterRoutes(mux)
+}</code></pre>
+
+        <div class="callout warn">
+          <span class="callout-title">注意：接收路由是否存在</span>
+          只有指定 <code>-receive-dir</code>，程序才注册 <code>prepare-upload</code>、<code>upload</code> 和 <code>cancel</code>。
+          不指定时，接收功能不是“拒绝”，而是根本没有上传入口。
+        </div>
+
+        <div class="callout">
+          <span class="callout-title">运行中的三个后台任务</span>
+          HTTP server 接请求；discovery 收发组播并维护设备表；transfer 清理过期接收会话。
+          主 goroutine 等它们之一失败或 context 取消，然后按 discovery → transfer → HTTP 的顺序关闭。
+        </div>
+      </section>
+
+      <section id="discovery">
+        <div class="section-head">
+          <p class="kicker">05</p>
+          <h2>发现：先喊一声，再交换名片</h2>
+        </div>
+        <p class="section-intro">
+          发现解决的是“局域网里还有谁”。它只用 IPv4 组播做公告，用 HTTP 注册确认对方可达并交换设备信息。
+        </p>
+
+        <div class="diagram-card wide">
+          <div class="diagram-scroll">
+            <svg viewBox="0 0 900 390" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="discovery-title discovery-desc">
+              <title id="discovery-title">Go A 与 Go B 的发现和注册时序</title>
+              <desc id="discovery-desc">Go A 通过 UDP 组播公告自己；Go B 收到后通过 HTTP 向 Go A 发注册请求；Go A 返回设备信息；Go B 把设备写入自己的设备表。注册是双向的，图中只画一个方向。</desc>
+              <defs>
+                <marker id="disc-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 z" class="svg-arrowhead"/></marker>
+                <marker id="disc-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 z" class="svg-arrowhead-link"/></marker>
+                <marker id="disc-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 z" class="svg-arrowhead-accent"/></marker>
+              </defs>
+
+              <rect width="900" height="390" class="svg-bg"/>
+              <line x1="150" y1="100" x2="150" y2="354" class="svg-lifeline"/>
+              <line x1="450" y1="100" x2="450" y2="354" class="svg-lifeline"/>
+              <line x1="750" y1="100" x2="750" y2="354" class="svg-lifeline"/>
+
+              <rect x="60" y="34" width="180" height="56" rx="6" class="svg-node"/>
+              <text x="150" y="59" text-anchor="middle" class="svg-name">Go A</text>
+              <text x="150" y="77" text-anchor="middle" class="svg-sub">receiver / announcer</text>
+
+              <rect x="360" y="34" width="180" height="56" rx="6" class="svg-node"/>
+              <text x="450" y="59" text-anchor="middle" class="svg-name">Go B</text>
+              <text x="450" y="77" text-anchor="middle" class="svg-sub">listener / register client</text>
+
+              <rect x="660" y="34" width="180" height="56" rx="6" class="svg-node-soft"/>
+              <text x="750" y="59" text-anchor="middle" class="svg-name">Device store</text>
+              <text x="750" y="77" text-anchor="middle" class="svg-sub">dedupe by fingerprint</text>
+
+              <path d="M150 136 H450" class="svg-arrow" marker-end="url(#disc-arrow)"/>
+              <rect x="244" y="122" width="112" height="14" rx="2" class="svg-mask"/>
+              <text x="300" y="132" text-anchor="middle" class="svg-label">UDP ANNOUNCE</text>
+
+              <path d="M450 186 H150" class="svg-arrow-link" marker-end="url(#disc-arrow-link)"/>
+              <rect x="252" y="172" width="96" height="14" rx="2" class="svg-mask"/>
+              <text x="300" y="182" text-anchor="middle" class="svg-label" style="fill: var(--link)">POST /REGISTER</text>
+
+              <path d="M150 236 H450" class="svg-arrow-accent" marker-end="url(#disc-arrow-accent)"/>
+              <rect x="260" y="222" width="80" height="14" rx="2" class="svg-mask"/>
+              <text x="300" y="232" text-anchor="middle" class="svg-label-accent">200 + INFO</text>
+
+              <path d="M450 286 H750" class="svg-arrow" marker-end="url(#disc-arrow)"/>
+              <rect x="556" y="272" width="88" height="14" rx="2" class="svg-mask"/>
+              <text x="600" y="282" text-anchor="middle" class="svg-label">UPSERT / STORE</text>
+
+              <text x="150" y="330" text-anchor="middle" class="svg-sub">UDP source IP 可见；端口与协议是对方声明</text>
+              <text x="450" y="330" text-anchor="middle" class="svg-sub">HTTPS 注册成功后 Confirmed=true</text>
+              <text x="750" y="330" text-anchor="middle" class="svg-sub">事件只是通知，Devices() 是快照</text>
+            </svg>
+          </div>
+          <p class="diagram-caption">UDP 公告负责“被发现”；HTTP 注册负责“确认可达并交换信息”。UDP 不可靠，所以公告会重复；HTTP 失败时，设备可能只在表里以未确认状态出现。</p>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <h3>UDP 组播怎么工作</h3>
+            <p><code>openMulticast</code> 绑定 <code>0.0.0.0:53317</code>，设置 TTL=1，只让消息留在本链路。它遍历所有网卡，对每个有 IPv4 地址的网卡加入组播组；发送时对每个网卡各发一次。</p>
+            <p>这也是为什么多网卡、VPN、防火墙、同机多实例会让发现行为变复杂。</p>
+          </div>
+          <div>
+            <h3>收到公告后做什么</h3>
+            <p><code>handleDatagram</code> 先忽略自己的指纹，然后根据公告类型处理：<code>announce: true</code> 安排 HTTP 注册；<code>announce: false</code> 只记录为未确认，因为它只证明 UDP 可达。</p>
+            <p><code>registerDevice</code> 发 <code>POST /register</code>，HTTPS 下用对端证书算指纹，不信任 JSON 里的自报值。</p>
+          </div>
+        </div>
+
+        <div class="callout ok">
+          <span class="callout-title">你只需要记住</span>
+          UDP 负责“喊”，HTTP 负责“确认”，<code>Store</code> 负责“记住”。设备列表来自 <code>Devices()</code>，事件只是变化通知，可能丢。
+        </div>
+      </section>
+
+      <section id="receive">
+        <div class="section-head">
+          <p class="kicker">06</p>
+          <h2>接收：从“想发”到文件落盘</h2>
+        </div>
+        <p class="section-intro">
+          接收是项目最值得读的一条链路。它同时展示 HTTP 协商、Token、并发、临时文件、校验和清理。
+        </p>
+
+        <div class="state-flow" aria-label="接收会话状态">
+          <div class="state accent"><strong>offered</strong><span>等待调用方决定</span></div>
+          <div class="flow-arrow">→</div>
+          <div class="state"><strong>accepted</strong><span>生成并返回 Token</span></div>
+          <div class="flow-arrow">→</div>
+          <div class="state"><strong>file events</strong><span>started / progress / done / failed</span></div>
+          <div class="flow-arrow">→</div>
+          <div class="state"><strong>session-done</strong><span>所有文件终态</span></div>
+        </div>
+        <div class="branch-row">
+          <span><b>offered</b> → rejected</span>
+          <span><b>offered</b> → cancelled（超时 / 断连 / 关闭）</span>
+          <span><b>accepted</b> 后才会出现文件事件</span>
+        </div>
+
+        <h3>1. prepare-upload：先问同不同意</h3>
+        <p>发送方先发 <code>POST /api/localsend/v2/prepare-upload</code>，请求体包含自己的设备信息和要发送的文件列表。接收端会检查请求大小、文件数量、总大小、发送方 IP、TLS 指纹，然后创建会话。</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>批准模式</th><th>当前行为</th><th>入口</th></tr></thead>
+            <tbody>
+              <tr><td><code>deny</code></td><td>立即返回 403，不创建可见会话。</td><td>CLI 未加 <code>-accept</code></td></tr>
+              <tr><td><code>auto</code></td><td>立即接受，返回 session ID 和每文件 Token。</td><td>CLI 加 <code>-accept</code></td></tr>
+              <tr><td><code>ask</code></td><td>创建 <code>offered</code> 会话，等待接受/拒绝/超时。</td><td>transfer 核心与测试；app/CLI 未接</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout accent">
+          <span class="callout-title">Token 什么时候存在</span>
+          接受之前不生成 Token。接受后，会话才从 <code>offered</code> 变成 <code>accepted</code>，并为每个文件生成随机 Token。上传接口只接受 <code>accepted</code> 会话。
+        </div>
+
+        <h3>2. upload：真正写文件</h3>
+        <div class="pipeline" aria-label="上传处理步骤">
+          <div class="pipe-step"><strong>请求</strong><span>sessionId / fileId / token</span></div>
+          <div class="pipe-step"><strong>校验</strong><span>IP、Token、会话状态</span></div>
+          <div class="pipe-step"><strong>临时文件</strong><span>.localsend-*.part</span></div>
+          <div class="pipe-step"><strong>校验</strong><span>大小 + 可选 SHA-256</span></div>
+          <div class="pipe-step"><strong>发布</strong><span>rename 到最终名称</span></div>
+        </div>
+
+        <p>上传请求体是原始文件字节。接收端把请求体流式写入接收目录里的临时文件，同时计算 SHA-256；不会把整个文件读进内存。写入大小必须等于声明大小；声明了哈希就必须匹配。成功后 <code>fsync</code>、关闭、选择不冲突的文件名，再 <code>rename</code> 成正式文件。</p>
+
+        <div class="grid-2">
+          <div class="card">
+            <span class="card-label">为什么先写临时文件</span>
+            <p>如果直接写最终名称，失败或取消会留下一个看起来完整、实际损坏的文件。临时文件让“校验通过”成为发布的前提。</p>
+          </div>
+          <div class="card">
+            <span class="card-label">失败时发生什么</span>
+            <p>大小不符、哈希不符、取消、过期、服务关闭都会删除临时文件；已完成的文件不回滚。失败和取消是终态。</p>
+          </div>
+        </div>
+
+        <h3>3. 事件与快照</h3>
+        <p>接收端通过 <code>ReceiveEvents()</code> 发通知：<code>offered</code>、<code>accepted</code>、<code>file-started</code>、<code>file-progress</code>、<code>file-done</code>、<code>failed</code>、<code>session-done</code>、<code>cancelled</code>、<code>rejected</code>。事件通道有容量上限，满了会丢事件；<code>Sessions()</code> 才是权威状态。</p>
+        <p>这也是为什么代码里有 <code>eventMu</code>：取消、完成、失败和事件发送必须按会话串行化，否则 UI 可能先看到取消、又看到完成。</p>
+
+        <div class="code-head"><span>internal/transfer/handlers.go</span><span>阅读入口</span></div>
+        <pre><code>POST /api/localsend/v2/prepare-upload  →  handlePrepareUpload
+POST /api/localsend/v2/upload          →  handleUpload
+POST /api/localsend/v2/cancel          →  handleCancel
+
+// 会话状态和锁在：
+// internal/transfer/session.go
+// internal/transfer/offer.go
+// internal/transfer/events.go
+// internal/transfer/snapshot.go</code></pre>
+      </section>
+
+      <section id="send">
+        <div class="section-head">
+          <p class="kicker">07</p>
+          <h2>发送：从目标到结果</h2>
+        </div>
+        <p class="section-intro">
+          发送是接收的镜像，但多了目标解析和 TLS 指纹固定。用户可以用 URL，也可以用发现到的别名。
+        </p>
+
+        <div class="pipeline" aria-label="发送流程">
+          <div class="pipe-step"><strong>找目标</strong><span>URL / alias / fingerprint</span></div>
+          <div class="pipe-step"><strong>校验</strong><span>HTTPS 必须固定指纹</span></div>
+          <div class="pipe-step"><strong>prepare</strong><span>协商 session 和 Token</span></div>
+          <div class="pipe-step"><strong>upload</strong><span>逐文件上传</span></div>
+          <div class="pipe-step"><strong>结果</strong><span>SendResult</span></div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <h3>目标解析</h3>
+            <p>如果 <code>-to</code> 是 <code>https://192.168.1.20:53317</code>，直接构造目标，HTTPS 必须同时提供 <code>-fingerprint</code>。如果是别名或指纹，就等待发现事件；同一别名匹配多个设备会报错。</p>
+            <h3>发送前预检</h3>
+            <p>发送端会请求 <code>/info</code> 判断地址是否可达。这个端点不是协议强制要求，所以 <code>200</code>、<code>204</code>、<code>404</code>、<code>405</code> 都可以继续。</p>
+          </div>
+          <div>
+            <h3>固定指纹</h3>
+            <p>HTTPS 发送使用固定指纹的 TLS 客户端：证书必须有效、自签名，并且 SHA-256 完全匹配。不匹配就失败，不会降级成 TOFU 或 HTTP。</p>
+            <h3>上传与取消</h3>
+            <p>当前发送端按顺序上传文件，每个文件带 session、file id、token。失败时取消剩余会话。进度通过同步回调 <code>SendEvent</code> 交给 CLI 或 UI。</p>
+          </div>
+        </div>
+
+        <div class="callout">
+          <span class="callout-title">当前范围</span>
+          发送端是顺序上传，接收端允许最多 8 个并发上传。协议允许并行，但当前发送实现不并行。不要从“接收端支持并发”推断“发送端也并行”。
+        </div>
+      </section>
+
+      <section id="state">
+        <div class="section-head">
+          <p class="kicker">08</p>
+          <h2>安全、状态与并发：为什么代码不快</h2>
+        </div>
+        <p class="section-intro">
+          项目的主流程很短，复杂度主要来自信任、取消和并发。你不需要先记住所有锁，只需要知道它们各自保护什么。
+        </p>
+
+        <div class="grid-2">
+          <div class="card">
+            <span class="card-label">信任阶梯</span>
+            <p><strong>1. 自签名身份</strong>：第一次运行生成证书和私钥，指纹是证书的 SHA-256。</p>
+            <p><strong>2. 发现阶段 TOFU</strong>：接受当前有效、自签名的证书并记录指纹；只用于注册交换。</p>
+            <p><strong>3. 发送阶段 pinning</strong>：目标指纹必须完全匹配，不匹配就失败。</p>
+            <p><strong>4. HTTP 模式</strong>：没有证书身份，Token 和 IP 绑定不能防局域网主动攻击。</p>
+          </div>
+          <div class="card quiet">
+            <span class="card-label">状态所有者</span>
+            <p><code>Service.mu</code> 保护会话表；<code>session.mu</code> 保护单个会话；<code>eventMu</code> 把状态转换和事件发送串行化；<code>context</code> 负责取消。</p>
+            <p>事件可能丢，<code>Sessions()</code> 是快照。不要用事件重建全部状态。</p>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>锁 / 机制</th><th>保护什么</th><th>为什么需要</th></tr></thead>
+            <tbody>
+              <tr><td><code>Service.mu</code></td><td>会话 map、发送方索引、关闭状态</td><td>多个请求可能同时创建、取消、过期会话。</td></tr>
+              <tr><td><code>session.mu</code></td><td>文件状态、Token、剩余文件数、终态</td><td>上传、取消、过期可能同时发生。</td></tr>
+              <tr><td><code>eventMu</code></td><td>状态转换 + 事件发送的顺序</td><td>防止取消后还冒出完成事件。</td></tr>
+              <tr><td><code>context</code></td><td>取消信号和超时</td><td>Ctrl+C、发送方断连、服务关闭都要停止工作。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout warn">
+          <span class="callout-title">不要背锁名</span>
+          先理解状态转换：<code>offered → accepted → 文件事件 → session-done</code>，以及取消/拒绝的终态。锁只是保证这些转换在并发下只有一个赢家。
+        </div>
+      </section>
+
+      <section id="current">
+        <div class="section-head">
+          <p class="kicker">09</p>
+          <h2>当前状态：为什么你会觉得“看不懂”</h2>
+        </div>
+        <p class="section-intro">
+          代码里同时有“当前 CLI 能用的功能”和“为未来 UI 准备的功能”。这不是你的错觉，而是项目处在一个半接线的阶段。
+        </p>
+
+        <div class="wiring" aria-label="S12 核心到入口的接线状态">
+          <div class="wire-box done">
+            <strong>transfer 核心</strong>
+            <span><code>ApprovalAsk</code><br><code>AcceptSession</code> / <code>RejectSession</code><br><code>offered</code> 快照与事件<br>已有测试</span>
+          </div>
+          <div class="wire-arrow missing">→</div>
+          <div class="wire-box missing">
+            <strong>app 命令面</strong>
+            <span>缺少 <code>AcceptTransfer</code> / <code>RejectTransfer</code> 包装；<br><code>app.New</code> 仍只传 <code>Accept</code>。</span>
+          </div>
+          <div class="wire-arrow missing">→</div>
+          <div class="wire-box missing">
+            <strong>CLI / UI 入口</strong>
+            <span>CLI 只有 <code>-accept</code>；<br>没有 <code>-ask</code> 或交互提示；<br>MyGo UI 未实现。</span>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>能力</th><th>状态</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td>UDP 组播发现、HTTP 注册、设备表</td><td><span class="status live">已实现</span></td><td>CLI 可见设备事件；官方核心路径已验证。</td></tr>
+              <tr><td>接收文件、Token、临时文件、校验、rename</td><td><span class="status live">已实现</span></td><td>CLI 可用 <code>-accept</code> 自动接收。</td></tr>
+              <tr><td>发送文件、目标解析、固定指纹</td><td><span class="status live">已实现</span></td><td>顺序上传；官方核心路径已验证。</td></tr>
+              <tr><td>接收事件与 <code>Sessions()</code></td><td><span class="status partial">核心和 app 已提供</span></td><td>CLI 不打印事件；UI 未接入。</td></tr>
+              <tr><td>逐次授权 <code>ask</code></td><td><span class="status partial">核心已实现</span></td><td>app/CLI 没有入口；只有测试能触发。</td></tr>
+              <tr><td>PIN、部分接受、断点续传、并行发送</td><td><span class="status plan">未实现</span></td><td>不要从已有代码推断这些能力。</td></tr>
+              <tr><td>MyGo 桌面 UI</td><td><span class="status plan">未实现</span></td><td>阶段 2 规划。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout accent">
+          <span class="callout-title">最重要的一句话</span>
+          当前正常 CLI 仍然只有两种接收模式：默认拒绝，或者 <code>-accept</code> 自动接受。
+          <code>ApprovalAsk</code> 是 transfer 核心能力，不是 CLI 已暴露的功能。
+        </div>
+      </section>
+
+      <section id="reading">
+        <div class="section-head">
+          <p class="kicker">10</p>
+          <h2>最短阅读路线</h2>
+        </div>
+        <p class="section-intro">
+          不要从目录树第一行开始读，也不要先读 discovery 的组播细节。按调用链读，先得到能运行的心智模型。
+        </p>
+
+        <ol class="reading-list">
+          <li>
+            <strong><a href="../cmd/cli/main.go">cmd/cli/main.go:23-150</a></strong>
+            <span>看 <code>main → run → runDiscover</code>。回答：程序如何区分 <code>send</code> 和默认发现？Ctrl+C 如何变成 context 取消？</span>
+          </li>
+          <li>
+            <strong><a href="../internal/app/app.go">internal/app/app.go:109-194</a></strong>
+            <span>看 <code>app.New</code>。回答：证书、监听器、discovery、transfer、路由分别在什么时候创建？</span>
+          </li>
+          <li>
+            <strong><a href="../internal/transfer/handlers.go">internal/transfer/handlers.go:23-148</a></strong>
+            <span>看 <code>handlePrepareUpload</code>。回答：文件列表、大小、IP、指纹在哪里检查？Token 什么时候出现？</span>
+          </li>
+          <li>
+            <strong><a href="../internal/transfer/handlers.go">internal/transfer/handlers.go:149-300</a></strong>
+            <span>看 <code>handleUpload</code>。回答：临时文件在哪里创建？大小和 SHA-256 在哪里校验？最终 rename 在哪里？</span>
+          </li>
+          <li>
+            <strong><a href="../internal/transfer/session.go">internal/transfer/session.go:36-100</a></strong>
+            <span>看会话字段和状态。回答：一个会话要记住哪些东西？为什么需要锁？</span>
+          </li>
+          <li>
+            <strong><a href="../internal/app/send.go">internal/app/send.go:20-125</a></strong>
+            <span>看目标解析。回答：别名、指纹、显式 URL 分别怎么变成 <code>Target</code>？为什么 HTTPS 需要已确认的指纹？</span>
+          </li>
+          <li>
+            <strong><a href="../internal/transfer/offer.go">internal/transfer/offer.go</a></strong>
+            <span>只有你想理解 ask 模式时再看。回答：<code>offered</code> 如何等待决定？超时和断连如何清理？</span>
+          </li>
+          <li>
+            <strong><a href="../internal/discovery/service.go">internal/discovery/service.go:176-388</a></strong>
+            <span>最后看发现。回答：公告如何发、如何读、为什么 HTTP 注册成功才算 confirmed？</span>
+          </li>
+        </ol>
+
+        <div class="grid-2">
+          <div class="card">
+            <span class="card-label">先忽略</span>
+            <p>锁的每一个 <code>Lock/Unlock</code>、设备表合并算法、发送端错误映射、所有测试、<code>docs/archive</code>。这些不会帮助你建立主流程。</p>
+          </div>
+          <div class="card quiet">
+            <span class="card-label">权威文档</span>
+            <p>本文是导读。协议字段看 <a href="protocol.md">protocol.md</a>，接收行为看 <a href="transfer.md">transfer.md</a>，模块边界看 <a href="architecture.md">architecture.md</a>，验证范围看 <a href="verification.md">verification.md</a>。</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="practice">
+        <div class="section-head">
+          <p class="kicker">11</p>
+          <h2>三个练习：把理解变成动作</h2>
+        </div>
+        <p class="section-intro">
+          读完后不要立刻去读所有代码。做三个小练习，能定位、能追踪、能解释，就足够继续。
+        </p>
+
+        <div class="exercise-grid">
+          <div class="exercise">
+            <span class="ex-num">EXERCISE 01</span>
+            <h3>把参数映射到配置</h3>
+            <p>打开 <code>cmd/cli/main.go</code>，把端口、组播、接收目录和接受开关映射到 <code>app.Config</code> 的字段。解释为什么 <code>-port 0</code> 仍然能公告正确端口。</p>
+          </div>
+          <div class="exercise">
+            <span class="ex-num">EXERCISE 02</span>
+            <h3>追踪一次接收</h3>
+            <p>在 <code>handlePrepareUpload</code> 找到创建会话的位置，在 <code>handleUpload</code> 找到临时文件、哈希、rename。用一句话说出“文件什么时候才算发布成功”。</p>
+          </div>
+          <div class="exercise">
+            <span class="ex-num">EXERCISE 03</span>
+            <h3>运行一个测试</h3>
+            <p>运行下方“建议命令”中的 TestOffer 测试，观察它如何启动 prepare、等待 <code>offered</code>、接受后上传。它不需要官方客户端。</p>
+          </div>
+        </div>
+
+        <div class="code-head"><span>建议命令</span><span>本节没有声称已经运行</span></div>
+        <pre><code>go test ./internal/transfer -run TestOffer -v
+go test ./internal/transfer -run TestReceiveEvents -v
+go test ./... -count=1</code></pre>
+
+        <div class="callout ok">
+          <span class="callout-title">完成标准</span>
+          你能不看目录树，画出“CLI → app → transfer → prepare → upload → 临时文件 → rename”的路径，并说清自动接受与 ask 模式的区别。
+        </div>
+      </section>
+
+      <footer class="footer">
+        <p><strong>这份导读的边界</strong>：它解释当前代码和调用关系，不替代协议契约、验收记录或官方互通结论。当前 CLI 的接收行为仍是默认拒绝或 <code>-accept</code> 自动接受；ask 模式尚未接入 app/CLI。</p>
+        <div class="footer-links">
+          <a href="architecture.md">架构说明</a>
+          <a href="protocol.md">协议契约</a>
+          <a href="transfer.md">接收说明</a>
+          <a href="send.md">发送说明</a>
+          <a href="verification.md">验证记录</a>
+          <a href="decisions/0007-receive-offer-contract.md">决策 0007</a>
+        </div>
+        <p class="small">最后整理：2026-11-26。代码变化可能快于本文；以仓库当前代码和 docs/ 下的权威文档为准。</p>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      const progress = document.getElementById("progress");
+      const links = Array.from(document.querySelectorAll("#toc a"));
+      const sections = links
+        .map((link) => document.querySelector(link.getAttribute("href")))
+        .filter(Boolean);
+
+      const updateProgress = () => {
+        const doc = document.documentElement;
+        const max = doc.scrollHeight - window.innerHeight;
+        progress.style.width = (max > 0 ? (window.scrollY / max) * 100 : 0) + "%";
+      };
+
+      const setActive = (id) => {
+        for (const link of links) {
+          link.classList.toggle("active", link.getAttribute("href") === "#" + id);
+        }
+      };
+
+      const observer = new IntersectionObserver(
+        (entries) => {
+          const visible = entries
+            .filter((entry) => entry.isIntersecting)
+            .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+          if (visible.length > 0) setActive(visible[0].target.id);
+        },
+        { rootMargin: "-18% 0px -62% 0px", threshold: [0.05, 0.25, 0.5, 0.75] }
+      );
+
+      sections.forEach((section) => observer.observe(section));
+      window.addEventListener("scroll", updateProgress, { passive: true });
+      updateProgress();
+      if (sections.length > 0) setActive(sections[0].id);
+    })();
+  </script>
+</body>
+</html>

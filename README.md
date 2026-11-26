@@ -91,6 +91,7 @@ HTTPS 使用自签名证书。发现阶段接受当前有效、自签名的对�
 | --- | --- |
 | 了解端点、字段、状态码和协议偏差 | [协议契约](docs/protocol.md) |
 | 理解模块边界、依赖方向和启动/关停 | [架构说明](docs/architecture.md) |
+| 从零理解项目、按调用链走一遍 | [从零走一遍（HTML）](docs/from-zero.html) |
 | 修改设备发现 | [设备发现实现说明](docs/discovery.md) |
 | 修改文件接收 | [文件接收实现说明](docs/transfer.md) |
 | 修改文件发送 | [文件发送实现说明](docs/send.md) |

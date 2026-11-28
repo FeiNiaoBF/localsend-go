@@ -1,10 +1,23 @@
 package app
 
-import "errors"
+import (
+	"errors"
 
-// ErrReceiveDisabled is returned by receive commands when the app was created
-// without a receive directory.
-var ErrReceiveDisabled = errors.New("receive is disabled")
+	"localsend-go/internal/transfer"
+)
+
+var (
+	// ErrReceiveDisabled is returned when the app has no receive directory.
+	ErrReceiveDisabled = errors.New("receive is disabled")
+	// ErrReceiveOfferNotFound means the offered session is absent or terminal.
+	ErrReceiveOfferNotFound = transfer.ErrOfferNotFound
+	// ErrReceiveOfferNotPending means the offer is no longer awaiting a decision.
+	ErrReceiveOfferNotPending = transfer.ErrOfferNotPending
+	// ErrReceiveSessionNotFound means the receive session ID is unknown.
+	ErrReceiveSessionNotFound = transfer.ErrSessionNotFound
+	// ErrReceiveSessionNotActive means the session cannot be cancelled.
+	ErrReceiveSessionNotActive = transfer.ErrSessionNotActive
+)
 
 // AcceptTransfer accepts a pending offer and lets its prepare-upload return
 // tokens. The caller does not receive the tokens.

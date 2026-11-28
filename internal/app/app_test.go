@@ -567,6 +567,47 @@ func (b *appBlockingReader) Read([]byte) (int, error) {
 
 func (b *appBlockingReader) Close() error { return nil }
 
+func TestAppReceiveCommandErrors(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multicast integration test")
+	}
+	requireMulticastInterface(t)
+
+	application := newAskReceiveApp(t, t.TempDir(), time.Second)
+	events := application.ReceiveEvents()
+	startReceiveApp(t, application)
+	base := fmt.Sprintf("http://127.0.0.1:%d", application.Port())
+	pending := startAppPrepare(t, base, []byte("errors"))
+	offered := waitAppReceiveState(t, events, ReceiveOffered)
+
+	if err := application.AcceptTransfer("missing"); !errors.Is(err, ErrReceiveOfferNotFound) {
+		t.Fatalf("accept missing error = %v, want ErrReceiveOfferNotFound", err)
+	}
+	if err := application.RejectTransfer("missing"); !errors.Is(err, ErrReceiveOfferNotFound) {
+		t.Fatalf("reject missing error = %v, want ErrReceiveOfferNotFound", err)
+	}
+	if err := application.CancelReceive("missing"); !errors.Is(err, ErrReceiveSessionNotFound) {
+		t.Fatalf("cancel missing error = %v, want ErrReceiveSessionNotFound", err)
+	}
+	if err := application.CancelReceive(offered.SessionID); !errors.Is(err, ErrReceiveSessionNotActive) {
+		t.Fatalf("cancel offered error = %v, want ErrReceiveSessionNotActive", err)
+	}
+	if err := application.AcceptTransfer(offered.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	_ = finishAppPrepare(t, pending)
+	if err := application.AcceptTransfer(offered.SessionID); !errors.Is(err, ErrReceiveOfferNotPending) {
+		t.Fatalf("repeat accept error = %v, want ErrReceiveOfferNotPending", err)
+	}
+	if err := application.RejectTransfer(offered.SessionID); !errors.Is(err, ErrReceiveOfferNotPending) {
+		t.Fatalf("reject accepted error = %v, want ErrReceiveOfferNotPending", err)
+	}
+	if err := application.CancelReceive(offered.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	_ = waitAppReceiveState(t, events, ReceiveCancelled)
+}
+
 func TestAppReceiveCommandsDisabled(t *testing.T) {
 	application := newTestApp(t, "no-receive", v2.ProtocolHTTP, testMulticastGroup, freeUDPPort(t))
 	t.Cleanup(func() { _ = application.Close() })

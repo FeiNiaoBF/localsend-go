@@ -82,6 +82,36 @@ func (s *Service) RejectSession(sessionID string) error {
 	return nil
 }
 
+// CancelSession cancels an accepted session; offered sessions must be rejected
+// through RejectSession. Completed sessions are not cancellable.
+func (s *Service) CancelSession(sessionID string) error {
+	sess := s.session(sessionID)
+	if sess == nil {
+		return ErrSessionNotFound
+	}
+
+	sess.eventMu.Lock()
+	defer sess.eventMu.Unlock()
+
+	sess.mu.Lock()
+	state := sess.state
+	sess.mu.Unlock()
+	switch state {
+	case ReceiveOffered:
+		return ErrSessionNotActive
+	case ReceiveRejected, ReceiveCancelled, ReceiveSessionDone:
+		return ErrSessionNotActive
+	}
+	if !sess.cancelSession(errors.New("cancelled by receiver")) {
+		return ErrSessionNotActive
+	}
+	s.emitSessionReceive(sess, ReceiveCancelled)
+	sess.signalDecision()
+	s.removeSession(sessionID)
+	sess.cleanupTemps()
+	return nil
+}
+
 func (s *Service) waitForOffer(ctx context.Context, sess *session) (map[string]string, error) {
 	timer := time.NewTimer(s.cfg.OfferTimeout)
 	defer timer.Stop()

@@ -46,6 +46,10 @@ var (
 	ErrOfferNotFound = errors.New("receive offer not found")
 	// ErrOfferNotPending means the session exists but is not awaiting a decision.
 	ErrOfferNotPending = errors.New("receive offer is not pending")
+	// ErrSessionNotFound means no receive session has the given ID.
+	ErrSessionNotFound = errors.New("receive session not found")
+	// ErrSessionNotActive means the session cannot be cancelled in its current state.
+	ErrSessionNotActive = errors.New("receive session is not active")
 )
 
 // Config controls the receive service.

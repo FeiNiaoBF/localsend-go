@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -370,6 +372,381 @@ func containsAppState(states []ReceiveState, want ReceiveState) bool {
 		}
 	}
 	return false
+}
+
+func TestAppReceiveOfferAccept(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multicast integration test")
+	}
+	requireMulticastInterface(t)
+
+	receiveDir := t.TempDir()
+	application := newAskReceiveApp(t, receiveDir, time.Second)
+	events := application.ReceiveEvents()
+	startReceiveApp(t, application)
+
+	base := fmt.Sprintf("http://127.0.0.1:%d", application.Port())
+	pending := startAppPrepare(t, base, []byte("offer accept"))
+	offered := waitAppReceiveState(t, events, ReceiveOffered)
+	if offered.SessionID == "" || offered.SenderAlias != "sender" {
+		t.Fatalf("unexpected offered event: %#v", offered)
+	}
+	sessions := application.Sessions()
+	if len(sessions) != 1 || sessions[0].State != ReceiveOffered {
+		t.Fatalf("unexpected offered sessions: %#v", sessions)
+	}
+	if err := application.AcceptTransfer(offered.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	prepared := finishAppPrepare(t, pending)
+	if prepared.SessionID != offered.SessionID || prepared.Files["file"] == "" {
+		t.Fatalf("unexpected prepare response: %#v", prepared)
+	}
+	content := []byte("offer accept")
+	upload := postAppUpload(t, base, prepared.SessionID, prepared.Files["file"], content)
+	if upload.StatusCode != http.StatusOK {
+		t.Fatalf("upload status = %d", upload.StatusCode)
+	}
+	got, err := os.ReadFile(filepath.Join(receiveDir, "offer.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, content) {
+		t.Fatalf("content = %q, want %q", got, content)
+	}
+}
+
+func TestAppReceiveOfferReject(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multicast integration test")
+	}
+	requireMulticastInterface(t)
+
+	receiveDir := t.TempDir()
+	application := newAskReceiveApp(t, receiveDir, time.Second)
+	events := application.ReceiveEvents()
+	startReceiveApp(t, application)
+	base := fmt.Sprintf("http://127.0.0.1:%d", application.Port())
+	pending := startAppPrepare(t, base, []byte("reject me"))
+	offered := waitAppReceiveState(t, events, ReceiveOffered)
+	if err := application.RejectTransfer(offered.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	response := finishAppPrepareResponse(t, pending)
+	if response.StatusCode != http.StatusForbidden {
+		t.Fatalf("prepare status = %d, want 403", response.StatusCode)
+	}
+	_ = response.Body.Close()
+	if len(application.Sessions()) != 0 {
+		t.Fatalf("rejected session remains: %#v", application.Sessions())
+	}
+	if _, err := os.Stat(filepath.Join(receiveDir, "offer.txt")); !os.IsNotExist(err) {
+		t.Fatalf("rejected file exists: %v", err)
+	}
+}
+
+func TestAppReceiveOfferTimeout(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multicast integration test")
+	}
+	requireMulticastInterface(t)
+
+	receiveDir := t.TempDir()
+	application := newAskReceiveApp(t, receiveDir, 20*time.Millisecond)
+	events := application.ReceiveEvents()
+	startReceiveApp(t, application)
+	base := fmt.Sprintf("http://127.0.0.1:%d", application.Port())
+	pending := startAppPrepare(t, base, []byte("timeout"))
+	_ = waitAppReceiveState(t, events, ReceiveOffered)
+	response := finishAppPrepareResponse(t, pending)
+	if response.StatusCode != http.StatusForbidden {
+		t.Fatalf("prepare status = %d, want 403", response.StatusCode)
+	}
+	_ = response.Body.Close()
+	if len(application.Sessions()) != 0 {
+		t.Fatalf("timed-out session remains: %#v", application.Sessions())
+	}
+}
+
+func TestAppCancelReceive(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multicast integration test")
+	}
+	requireMulticastInterface(t)
+
+	receiveDir := t.TempDir()
+	application := newAskReceiveApp(t, receiveDir, time.Second)
+	events := application.ReceiveEvents()
+	startReceiveApp(t, application)
+	base := fmt.Sprintf("http://127.0.0.1:%d", application.Port())
+	pending := startAppPrepare(t, base, []byte("cancel"))
+	offered := waitAppReceiveState(t, events, ReceiveOffered)
+	if err := application.AcceptTransfer(offered.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	_ = finishAppPrepare(t, pending)
+	if err := application.CancelReceive(offered.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	_ = waitAppReceiveState(t, events, ReceiveCancelled)
+	if len(application.Sessions()) != 0 {
+		t.Fatalf("cancelled session remains: %#v", application.Sessions())
+	}
+}
+
+func TestAppCancelReceiveDuringUpload(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multicast integration test")
+	}
+	requireMulticastInterface(t)
+
+	receiveDir := t.TempDir()
+	application := newAskReceiveApp(t, receiveDir, time.Second)
+	events := application.ReceiveEvents()
+	startReceiveApp(t, application)
+	base := fmt.Sprintf("http://127.0.0.1:%d", application.Port())
+	pending := startAppPrepare(t, base, []byte("blocked"))
+	offered := waitAppReceiveState(t, events, ReceiveOffered)
+	if err := application.AcceptTransfer(offered.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	prepared := finishAppPrepare(t, pending)
+
+	body := newAppBlockingReader()
+	query := url.Values{}
+	query.Set("sessionId", prepared.SessionID)
+	query.Set("fileId", "file")
+	query.Set("token", prepared.Files["file"])
+	request, err := http.NewRequest(http.MethodPost, base+v2.UploadPath+"?"+query.Encode(), body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/octet-stream")
+	uploadDone := make(chan error, 1)
+	go func() {
+		response, err := http.DefaultClient.Do(request)
+		if response != nil {
+			_ = response.Body.Close()
+		}
+		uploadDone <- err
+	}()
+	_ = waitAppReceiveState(t, events, ReceiveFileStarted)
+	if err := application.CancelReceive(offered.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	_ = waitAppReceiveState(t, events, ReceiveCancelled)
+	close(body.release)
+	select {
+	case <-uploadDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("upload did not finish after cancel")
+	}
+	if _, err := os.Stat(filepath.Join(receiveDir, "offer.txt")); !os.IsNotExist(err) {
+		t.Fatalf("cancelled file exists: %v", err)
+	}
+	if len(application.Sessions()) != 0 {
+		t.Fatalf("cancelled session remains: %#v", application.Sessions())
+	}
+}
+
+type appBlockingReader struct {
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func newAppBlockingReader() *appBlockingReader {
+	return &appBlockingReader{started: make(chan struct{}), release: make(chan struct{})}
+}
+
+func (b *appBlockingReader) Read([]byte) (int, error) {
+	b.once.Do(func() { close(b.started) })
+	<-b.release
+	return 0, io.EOF
+}
+
+func (b *appBlockingReader) Close() error { return nil }
+
+func TestAppReceiveCommandsDisabled(t *testing.T) {
+	application := newTestApp(t, "no-receive", v2.ProtocolHTTP, testMulticastGroup, freeUDPPort(t))
+	t.Cleanup(func() { _ = application.Close() })
+	for _, command := range []func(string) error{
+		application.AcceptTransfer,
+		application.RejectTransfer,
+		application.CancelReceive,
+	} {
+		if err := command("missing"); !errors.Is(err, ErrReceiveDisabled) {
+			t.Fatalf("command error = %v, want ErrReceiveDisabled", err)
+		}
+	}
+}
+
+func TestAppReceiveApprovalDeny(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multicast integration test")
+	}
+	requireMulticastInterface(t)
+
+	application := newDenyReceiveApp(t, t.TempDir())
+	startReceiveApp(t, application)
+	base := fmt.Sprintf("http://127.0.0.1:%d", application.Port())
+	response := postAppPrepare(t, base, []byte("deny"))
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusForbidden {
+		t.Fatalf("prepare status = %d, want 403", response.StatusCode)
+	}
+}
+
+func newAskReceiveApp(t *testing.T, receiveDir string, offerTimeout time.Duration) *App {
+	t.Helper()
+	application, err := New(Config{
+		Alias:           "receiver",
+		DeviceType:      v2.DeviceHeadless,
+		Protocol:        v2.ProtocolHTTP,
+		Port:            0,
+		MulticastGroup:  testMulticastGroup,
+		MulticastPort:   freeUDPPort(t),
+		IdentityDir:     t.TempDir(),
+		ReceiveDir:      receiveDir,
+		ReceiveApproval: ReceiveApprovalAsk,
+		OfferTimeout:    offerTimeout,
+		Logger:          testLogger(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return application
+}
+
+func newDenyReceiveApp(t *testing.T, receiveDir string) *App {
+	t.Helper()
+	application, err := New(Config{
+		Alias:          "receiver",
+		DeviceType:     v2.DeviceHeadless,
+		Protocol:       v2.ProtocolHTTP,
+		Port:           0,
+		MulticastGroup: testMulticastGroup,
+		MulticastPort:  freeUDPPort(t),
+		IdentityDir:    t.TempDir(),
+		ReceiveDir:     receiveDir,
+		Logger:         testLogger(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return application
+}
+
+func startReceiveApp(t *testing.T, application *App) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	runErr := make(chan error, 1)
+	go func() { runErr <- application.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		waitAppStop(t, runErr)
+	})
+	waitForHTTP(t, fmt.Sprintf("http://127.0.0.1:%d%s", application.Port(), v2.InfoPath))
+}
+
+type appPrepareResult struct {
+	response *http.Response
+	err      error
+}
+
+func startAppPrepare(t *testing.T, base string, content []byte) <-chan appPrepareResult {
+	t.Helper()
+	files := map[string]v2.FileMetadata{
+		"file": {ID: "file", FileName: "offer.txt", Size: uint64(len(content))},
+	}
+	payload, err := json.Marshal(v2.PrepareUploadRequest{
+		Info: v2.DeviceInfo{
+			Alias:       "sender",
+			Version:     v2.Version,
+			DeviceType:  v2.DeviceHeadless,
+			Fingerprint: "sender-fingerprint",
+			Port:        53317,
+			Protocol:    v2.ProtocolHTTP,
+		},
+		Files: files,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan appPrepareResult, 1)
+	go func() {
+		response, err := http.Post(base+v2.PrepareUploadPath, "application/json", bytes.NewReader(payload))
+		done <- appPrepareResult{response: response, err: err}
+	}()
+	return done
+}
+
+func finishAppPrepareResponse(t *testing.T, pending <-chan appPrepareResult) *http.Response {
+	t.Helper()
+	select {
+	case result := <-pending:
+		if result.err != nil {
+			t.Fatal(result.err)
+		}
+		return result.response
+	case <-time.After(3 * time.Second):
+		t.Fatal("prepare-upload did not finish")
+		return nil
+	}
+}
+
+func finishAppPrepare(t *testing.T, pending <-chan appPrepareResult) v2.PrepareUploadResponse {
+	t.Helper()
+	response := finishAppPrepareResponse(t, pending)
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(response.Body)
+		t.Fatalf("prepare status = %d, body = %s", response.StatusCode, body)
+	}
+	var prepared v2.PrepareUploadResponse
+	if err := json.NewDecoder(response.Body).Decode(&prepared); err != nil {
+		t.Fatal(err)
+	}
+	return prepared
+}
+
+func postAppPrepare(t *testing.T, base string, content []byte) *http.Response {
+	t.Helper()
+	files := map[string]v2.FileMetadata{
+		"file": {ID: "file", FileName: "deny.txt", Size: uint64(len(content))},
+	}
+	payload, err := json.Marshal(v2.PrepareUploadRequest{
+		Info: v2.DeviceInfo{
+			Alias:       "sender",
+			Version:     v2.Version,
+			DeviceType:  v2.DeviceHeadless,
+			Fingerprint: "sender-fingerprint",
+			Port:        53317,
+			Protocol:    v2.ProtocolHTTP,
+		},
+		Files: files,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.Post(base+v2.PrepareUploadPath, "application/json", bytes.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response
+}
+
+func postAppUpload(t *testing.T, base, sessionID, token string, content []byte) *http.Response {
+	t.Helper()
+	query := url.Values{}
+	query.Set("sessionId", sessionID)
+	query.Set("fileId", "file")
+	query.Set("token", token)
+	response, err := http.Post(base+v2.UploadPath+"?"+query.Encode(), "application/octet-stream", bytes.NewReader(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response
 }
 
 func waitForHTTP(t *testing.T, target string) {

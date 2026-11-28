@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -178,6 +179,30 @@ func TestOfferServiceCloseWakesPrepare(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatal("receive event channel did not close")
 		}
+	}
+}
+
+func TestCancelSessionAPI(t *testing.T) {
+	service, mux, _ := newAskService(t, time.Second)
+	events := service.ReceiveEvents()
+	pending := startPrepare(t, mux, singleFile("cancel-api.txt", 1), nil)
+	offered := waitReceiveState(t, events, ReceiveOffered)
+	if err := service.CancelSession(offered.SessionID); !errors.Is(err, ErrSessionNotActive) {
+		t.Fatalf("cancel offered error = %v, want ErrSessionNotActive", err)
+	}
+	if err := service.AcceptSession(offered.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	waitPrepared(t, pending)
+	if err := service.CancelSession(offered.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	_ = waitReceiveState(t, events, ReceiveCancelled)
+	if len(service.Sessions()) != 0 {
+		t.Fatalf("cancelled session remains: %#v", service.Sessions())
+	}
+	if err := service.CancelSession("missing"); !errors.Is(err, ErrSessionNotFound) {
+		t.Fatalf("unknown cancel error = %v, want ErrSessionNotFound", err)
 	}
 }
 

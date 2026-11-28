@@ -14,7 +14,7 @@ func (s *Service) Sessions() []ReceiveSession {
 	result := make([]ReceiveSession, 0, len(sessions))
 	for _, sess := range sessions {
 		snapshot := sess.snapshot()
-		if snapshot.State == ReceiveCancelled {
+		if snapshot.State == ReceiveCancelled || snapshot.State == ReceiveRejected {
 			continue
 		}
 		result = append(result, snapshot)

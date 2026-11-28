@@ -43,8 +43,15 @@ type Config struct {
 	// ReceiveDir enables the upload API; empty disables receiving.
 	ReceiveDir string
 
-	// AcceptTransfers grants prepare-upload; false answers 403.
+	// AcceptTransfers is the legacy auto/deny switch. ReceiveApproval wins
+	// when both are set; empty ReceiveApproval derives auto/deny from this.
 	AcceptTransfers bool
+
+	// ReceiveApproval selects deny, auto, or ask for prepare-upload.
+	ReceiveApproval ReceiveApproval
+
+	// OfferTimeout bounds ask-mode prepare decisions. Zero uses 30 seconds.
+	OfferTimeout time.Duration
 
 	RegisterTimeout  time.Duration
 	AnnounceInterval time.Duration
@@ -53,6 +60,8 @@ type Config struct {
 
 // Event and Device aliases keep consumers out of discovery for the read model.
 type (
+	ReceiveApproval = transfer.ApprovalMode
+
 	Event          = discovery.Event
 	Device         = discovery.Device
 	Target         = transfer.Target
@@ -74,6 +83,7 @@ const (
 	SendCancelled = transfer.SendCancelled
 	SendFailed    = transfer.SendFailed
 
+	ReceiveOffered      = transfer.ReceiveOffered
 	ReceiveAccepted     = transfer.ReceiveAccepted
 	ReceiveFileStarted  = transfer.ReceiveFileStarted
 	ReceiveFileProgress = transfer.ReceiveFileProgress
@@ -81,11 +91,16 @@ const (
 	ReceiveFailed       = transfer.ReceiveFailed
 	ReceiveSessionDone  = transfer.ReceiveSessionDone
 	ReceiveCancelled    = transfer.ReceiveCancelled
+	ReceiveRejected     = transfer.ReceiveRejected
 
 	ReceiveFileStatePending   = transfer.ReceiveFileStatePending
 	ReceiveFileStateUploading = transfer.ReceiveFileStateUploading
 	ReceiveFileStateDone      = transfer.ReceiveFileStateDone
 	ReceiveFileStateFailed    = transfer.ReceiveFileStateFailed
+
+	ReceiveApprovalDeny = transfer.ApprovalDeny
+	ReceiveApprovalAuto = transfer.ApprovalAuto
+	ReceiveApprovalAsk  = transfer.ApprovalAsk
 )
 
 // disabledReceiveEvents is closed so a select never blocks when receiving is off.
@@ -116,8 +131,16 @@ func New(cfg Config) (*App, error) {
 	if !cfg.Protocol.Valid() {
 		return nil, fmt.Errorf("invalid protocol %q", cfg.Protocol)
 	}
-	if cfg.AcceptTransfers && cfg.ReceiveDir == "" {
-		return nil, fmt.Errorf("accept transfers requires a receive directory")
+	approval := cfg.ReceiveApproval
+	if approval == "" {
+		if cfg.AcceptTransfers {
+			approval = ReceiveApprovalAuto
+		} else {
+			approval = ReceiveApprovalDeny
+		}
+	}
+	if (cfg.AcceptTransfers || approval == ReceiveApprovalAuto || approval == ReceiveApprovalAsk) && cfg.ReceiveDir == "" {
+		return nil, fmt.Errorf("receive approval requires a receive directory")
 	}
 
 	identity, err := security.LoadOrCreateIdentity(cfg.IdentityDir)
@@ -172,9 +195,10 @@ func New(cfg Config) (*App, error) {
 	var transferService *transfer.Service
 	if cfg.ReceiveDir != "" {
 		transferService, err = transfer.New(transfer.Config{
-			ReceiveDir: cfg.ReceiveDir,
-			Accept:     cfg.AcceptTransfers,
-			Logger:     cfg.Logger,
+			ReceiveDir:   cfg.ReceiveDir,
+			Approval:     approval,
+			OfferTimeout: cfg.OfferTimeout,
+			Logger:       cfg.Logger,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("configure transfer: %w", err)

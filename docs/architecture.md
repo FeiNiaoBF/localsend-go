@@ -62,7 +62,7 @@ flowchart LR
 ## 4. 状态归属
 
 - **设备状态**由 `discovery.Store` 持有：以 fingerprint 为键，合并多地址，`confirmed` 表示至少一次 HTTP(S) 注册成功。设备只在进程生命周期内保留，并由 `DeviceTTL` 过期移除。
-- **接收会话**由 `transfer.Service` 持有：会话 ID、发送方键、每文件 Token、临时文件路径、offer 决策和完成状态。失败、取消、拒绝、超时、过期和进程退出都会走向清理。接收事件通过 `transfer.ReceiveEvents()` 提供，完整状态通过 `transfer.Sessions()` 提供；app 只暴露这两个入口和后续命令，不另存一份接收状态。
+- **接收会话**由 `transfer.Service` 持有：会话 ID、发送方键、每文件 Token、临时文件路径、offer 决策和完成状态。失败、取消、拒绝、超时、过期和进程退出都会走向清理。接收事件通过 `transfer.ReceiveEvents()` 提供，完整状态通过 `transfer.Sessions()` 提供；app 暴露 `AcceptTransfer`、`RejectTransfer`、`CancelReceive` 和这两个读模型，不另存一份接收状态。
 - **发送状态**由 `transfer.Sender` 在单次 `Send` 调用内维护，并通过 `SendEvent` 同步回调；返回的 `SendResult` 记录每个文件的结果。
 - **app** 只持有组合关系和生命周期，不额外维护一份业务状态。
 - **CLI** 负责把事件格式化为文本或 JSON；它不参与协议判定。

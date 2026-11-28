@@ -32,7 +32,7 @@ go run ./cmd/cli -alias "Go Device" `
 - 两者都不给：不注册上传路由，接收功能关闭。
 - 只给 `-accept`：CLI 启动前报错。
 
-CLI 只有两种模式：默认拒绝，或 `-accept` 自动接受；没有交互式提示，也没有 PIN。transfer 核心已支持 `ApprovalAsk`（逐次授权），app 命令和 CLI 提示尚未接入，见[决策 0007](decisions/0007-receive-offer-contract.md)。
+CLI 只有两种模式：默认拒绝，或 `-accept` 自动接受；没有交互式提示，也没有 PIN。transfer 和 app 核心已支持 `ApprovalAsk`（逐次授权）及 `AcceptTransfer`/`RejectTransfer`/`CancelReceive`，CLI 提示和 UI 尚未接入，见[决策 0007](decisions/0007-receive-offer-contract.md)。
 
 ## 3. 会话与文件处理
 
@@ -63,8 +63,8 @@ CLI 只有两种模式：默认拒绝，或 `-accept` 自动接受；没有交�
 | `file-done` | 文件已校验并发布，带最终路径 |
 | `failed` | 文件失败，带文件信息和错误 |
 | `session-done` | 所有文件到达终态且没有活动上传 |
-| `rejected` | 调用方拒绝 offer |
-| `cancelled` | 会话被发送方取消、超时或服务关闭 |
+| `rejected` | 调用方拒绝 offer；rejected 会话不会保留在快照中 |
+| `cancelled` | 会话被发送方取消、超时或服务关闭；cancelled 会话不会保留在快照中 |
 
 事件通道容量 64；发送是非阻塞的，通道满时事件会丢弃。**`Sessions()` 才是权威状态**：UI 重连或事件丢失后必须读取快照校正。快照是瞬时值，并发取消可能返回一次旧快照；下一次快照以新状态为准。快照包含活动会话和最近完成、尚未过期的会话；取消的会话不会作为新快照返回，已完成会话保留到现有会话 TTL 过期。文件状态为 `pending`、`uploading`、`done` 或 `failed`，文件列表按文件 ID 稳定排序。
 
@@ -75,9 +75,17 @@ CLI 只有两种模式：默认拒绝，或 `-accept` 自动接受；没有交�
 - 如果取消发生在最终 rename 之后、complete 之前，complete 失败，刚发布的文件被删除，返回 409，不发 file-done。
 - 所有会话事件在同一个 `eventMu` 下转换和发送，取消赢得事件锁后不会再出现该会话的文件事件。
 
-接收未启用时 `App.ReceiveEvents()` 返回已关闭 channel，不会让 UI 的 `select` 永久挂起；消费者应检查 receive 的 `ok` 值。S12 只实现 transfer 的 `AcceptSession`/`RejectSession`，app 和 CLI 接入属于后续切片。
+接收未启用时 `App.ReceiveEvents()` 返回已关闭 channel，不会让 UI 的 `select` 永久挂起；消费者应检查 receive 的 `ok` 值。
 
-CLI 授权行为不变：`-receive-dir` 开启路由，`-accept` 自动接受；ask 模式目前只能由 app/transfer 消费者触发，CLI 没有新参数。
+app 层命令：
+
+- `AcceptTransfer(sessionID)`：接受 offered 会话；
+- `RejectTransfer(sessionID)`：拒绝 offered 会话；
+- `CancelReceive(sessionID)`：取消 accepted 或正在上传的会话；offered 仍应使用拒绝命令；
+- 接收未启用时返回 `ErrReceiveDisabled`；
+- rejected/cancelled 会话不保留在 `Sessions()` 中，UI 通过事件观察终态。
+
+CLI 授权行为不变：`-receive-dir` 开启路由，`-accept` 自动接受；ask 模式目前只能由 app/transfer 消费者触发，CLI 没有新参数。app 的 `ReceiveApproval` 为空时从旧 `AcceptTransfers` 映射为 auto/deny；显式 `ReceiveApproval` 优先。
 
 ## 5. 资源上限
 

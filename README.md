@@ -15,7 +15,7 @@
 
 - 同一可互通局域网内的文件传输；不提供互联网中继、跨 VLAN 保证或断点续传。
 - 发现只使用 IPv4 组播；不执行 legacy 子网扫描，也不加入 IPv6 组播。
-- 接收默认关闭；CLI 没有 PIN、逐次确认或部分接受。transfer 核心已支持 ask 模式，UI/app 命令待接入。
+- 接收默认关闭；CLI 没有 PIN、逐次确认或部分接受。transfer 和 app 已支持 ask 模式命令，CLI 提示/UI 待接入。
 - 当前只在 Windows 11 x64 实机验证；Linux 和 macOS 只做过交叉编译。
 
 ## 当前状态
@@ -29,7 +29,7 @@
 | 桌面 UI | 未实现 | 规划见[路线图](docs/roadmap.md) |
 | 官方客户端互通 | 核心已验证 | LocalSend 1.18.2 的双向发现、双向文件、空/100 MiB、拒绝和取消已实测；PIN、错误注入和平台矩阵未覆盖 |
 
-尚未实现：PIN 授权、部分接受、并行发送、断点续传、IPv6 组播、legacy 子网扫描、Stale 离线状态、网络变化后的自动恢复。CLI 尚未提供 ask 命令/提示；transfer 核心已提供 offer、接受/拒绝和接收事件，app 命令待 S13。完整官方矩阵的暂缓项见[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
+尚未实现：PIN 授权、部分接受、并行发送、断点续传、IPv6 组播、legacy 子网扫描、Stale 离线状态、网络变化后的自动恢复。CLI 尚未提供 ask 命令/提示；transfer/app 已提供 offer、接受/拒绝、取消和接收事件。完整官方矩阵的暂缓项见[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
 
 ## 快速开始（从源码运行）
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,10 +13,12 @@ import (
 )
 
 type fakeAsker struct {
-	events   chan app.ReceiveEvent
-	sessions []app.ReceiveSession
-	accepted chan string
-	rejected chan string
+	mu            sync.Mutex
+	acceptedValue bool
+	events        chan app.ReceiveEvent
+	sessions      []app.ReceiveSession
+	accepted      chan string
+	rejected      chan string
 }
 
 func newFakeAsker() *fakeAsker {
@@ -27,8 +30,18 @@ func newFakeAsker() *fakeAsker {
 }
 
 func (f *fakeAsker) ReceiveEvents() <-chan app.ReceiveEvent { return f.events }
-func (f *fakeAsker) Sessions() []app.ReceiveSession         { return f.sessions }
+func (f *fakeAsker) Sessions() []app.ReceiveSession {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.acceptedValue {
+		return nil
+	}
+	return f.sessions
+}
 func (f *fakeAsker) AcceptTransfer(id string) error {
+	f.mu.Lock()
+	f.acceptedValue = true
+	f.mu.Unlock()
 	f.accepted <- id
 	return nil
 }
@@ -153,4 +166,35 @@ func TestValidateReceiveFlags(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAskPromptRecoversDroppedOffer(t *testing.T) {
+	oldInterval := askReconcileInterval
+	askReconcileInterval = 20 * time.Millisecond
+	defer func() { askReconcileInterval = oldInterval }()
+
+	receiver := newFakeAsker()
+	receiver.sessions = []app.ReceiveSession{{ID: "dropped", State: app.ReceiveOffered, SenderAlias: "sender"}}
+	reader, writer := io.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		runAskPrompt(ctx, receiver, reader, &bytes.Buffer{})
+		close(done)
+	}()
+	time.Sleep(100 * time.Millisecond)
+	if _, err := writer.Write([]byte("y\n")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case id := <-receiver.accepted:
+		if id != "dropped" {
+			t.Fatalf("accepted %q, want dropped", id)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("prompt did not recover the dropped offer")
+	}
+	cancel()
+	_ = writer.Close()
+	<-done
 }

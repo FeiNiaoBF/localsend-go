@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"localsend-go/internal/app"
 )
+
+var askReconcileInterval = 500 * time.Millisecond
 
 // receiveAsker is the app surface used by the CLI ask loop. Keeping it narrow
 // makes the prompt testable without starting a server.
@@ -29,6 +32,8 @@ func runAskPrompt(ctx context.Context, receiver receiveAsker, input io.Reader, o
 	var current string
 	prompted := false
 	inputClosed := false
+	ticker := time.NewTicker(askReconcileInterval)
+	defer ticker.Stop()
 
 	for {
 		if !prompted && len(queue) > 0 {
@@ -50,7 +55,9 @@ func runAskPrompt(ctx context.Context, receiver receiveAsker, input io.Reader, o
 					}
 					continue
 				}
-				queue = append(queue, event)
+				if !hasSession(queue, event.SessionID) {
+					queue = append(queue, event)
+				}
 			case app.ReceiveAccepted, app.ReceiveRejected, app.ReceiveCancelled:
 				queue = removeSession(queue, event.SessionID)
 				if current == event.SessionID {
@@ -107,10 +114,69 @@ func runAskPrompt(ctx context.Context, receiver receiveAsker, input io.Reader, o
 			default:
 				fmt.Fprintln(output, "Please answer y or n.")
 			}
+		case <-ticker.C:
+			queue, current, prompted = reconcileOffers(receiver, queue, current, prompted, inputClosed, output)
 		case <-ctx.Done():
 			return
 		}
 	}
+}
+
+// reconcileOffers uses Sessions(), the authoritative snapshot, to recover an
+// offered event dropped by the bounded event channel and to retire timed-out
+// offers whose terminal event was also dropped.
+func reconcileOffers(receiver receiveAsker, queue []app.ReceiveEvent, current string, prompted, inputClosed bool, output io.Writer) ([]app.ReceiveEvent, string, bool) {
+	offered := make(map[string]app.ReceiveEvent)
+	offeredOrder := make([]app.ReceiveEvent, 0)
+	for _, session := range receiver.Sessions() {
+		if session.State != app.ReceiveOffered {
+			continue
+		}
+		offer := app.ReceiveEvent{
+			State:             app.ReceiveOffered,
+			SessionID:         session.ID,
+			SenderAlias:       session.SenderAlias,
+			SenderFingerprint: session.SenderFingerprint,
+		}
+		offered[session.ID] = offer
+		offeredOrder = append(offeredOrder, offer)
+	}
+
+	if inputClosed {
+		for _, offer := range offeredOrder {
+			if err := receiver.RejectTransfer(offer.SessionID); err != nil {
+				fmt.Fprintf(output, "reject offer %s: %v\n", offer.SessionID, err)
+			}
+		}
+		return nil, "", false
+	}
+
+	if prompted && current != "" {
+		if _, ok := offered[current]; !ok {
+			fmt.Fprintf(output, "Offer %s ended\n", current)
+			current = ""
+			prompted = false
+		}
+	}
+
+	filtered := queue[:0]
+	present := make(map[string]bool, len(queue)+1)
+	if current != "" {
+		present[current] = true
+	}
+	for _, offer := range queue {
+		if _, ok := offered[offer.SessionID]; ok {
+			filtered = append(filtered, offer)
+			present[offer.SessionID] = true
+		}
+	}
+	for _, offer := range offeredOrder {
+		if !present[offer.SessionID] {
+			filtered = append(filtered, offer)
+			present[offer.SessionID] = true
+		}
+	}
+	return filtered, current, prompted
 }
 
 func readAskLines(ctx context.Context, input io.Reader, lines chan<- string) {
@@ -123,6 +189,15 @@ func readAskLines(ctx context.Context, input io.Reader, lines chan<- string) {
 			return
 		}
 	}
+}
+
+func hasSession(queue []app.ReceiveEvent, sessionID string) bool {
+	for _, offer := range queue {
+		if offer.SessionID == sessionID {
+			return true
+		}
+	}
+	return false
 }
 
 func removeSession(queue []app.ReceiveEvent, sessionID string) []app.ReceiveEvent {

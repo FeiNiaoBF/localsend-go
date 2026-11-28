@@ -59,13 +59,14 @@ func runDiscover() int {
 		announceInterval = flag.Duration("announce-interval", 30*time.Second, "repeat announcements at this interval; 0 announces once at startup and disables device expiry")
 		receiveDir       = flag.String("receive-dir", "", "directory for received files; empty disables receiving")
 		acceptTransfers  = flag.Bool("accept", false, "accept incoming transfers without prompting; requires -receive-dir")
+		askTransfers     = flag.Bool("ask", false, "prompt to accept each incoming transfer; requires -receive-dir")
 		jsonOutput       = flag.Bool("json", false, "print one JSON object per device event")
 		debug            = flag.Bool("debug", false, "enable debug logging")
 	)
 	flag.Parse()
 
-	if *acceptTransfers && *receiveDir == "" {
-		fmt.Fprintln(os.Stderr, "-accept requires -receive-dir")
+	if err := validateReceiveFlags(*receiveDir, *acceptTransfers, *askTransfers, *jsonOutput); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 
@@ -105,6 +106,7 @@ func runDiscover() int {
 		IdentityDir:      *identityDir,
 		ReceiveDir:       *receiveDir,
 		AcceptTransfers:  *acceptTransfers,
+		ReceiveApproval:  receiveApproval(*askTransfers),
 		RegisterTimeout:  *registerTimeout,
 		AnnounceInterval: *announceInterval,
 		Logger:           logger,
@@ -121,7 +123,9 @@ func runDiscover() int {
 		receive := "disabled"
 		if *receiveDir != "" {
 			receive = *receiveDir
-			if *acceptTransfers {
+			if *askTransfers {
+				receive += " (ask)"
+			} else if *acceptTransfers {
 				receive += " (accept)"
 			} else {
 				receive += " (reject)"
@@ -129,6 +133,13 @@ func runDiscover() int {
 		}
 		fmt.Printf("localsend-go discovery: alias=%q fingerprint=%s protocol=%s port=%d group=%s:%d receive=%s\n",
 			*alias, application.Info().Fingerprint, protocol, application.Port(), group, groupPort, receive)
+	}
+
+	var stopAsk context.CancelFunc
+	if *askTransfers {
+		askCtx, cancel := context.WithCancel(ctx)
+		stopAsk = cancel
+		go runAskPrompt(askCtx, application, os.Stdin, os.Stdout)
 	}
 
 	// Drain events concurrently so the bounded buffer cannot fill during Run.
@@ -141,6 +152,9 @@ func runDiscover() int {
 	}()
 
 	runErr := application.Run(ctx)
+	if stopAsk != nil {
+		stopAsk()
+	}
 	<-printerDone
 	if runErr != nil {
 		fmt.Fprintf(os.Stderr, "discovery stopped: %v\n", runErr)
@@ -374,6 +388,29 @@ func printEvent(event app.Event, asJSON bool) {
 		event.Device.Fingerprint,
 		event.Device.Confirmed,
 	)
+}
+
+func receiveApproval(ask bool) app.ReceiveApproval {
+	if ask {
+		return app.ReceiveApprovalAsk
+	}
+	return ""
+}
+
+func validateReceiveFlags(receiveDir string, accept, ask, jsonOutput bool) error {
+	if accept && receiveDir == "" {
+		return errors.New("-accept requires -receive-dir")
+	}
+	if ask && receiveDir == "" {
+		return errors.New("-ask requires -receive-dir")
+	}
+	if ask && accept {
+		return errors.New("-ask and -accept are mutually exclusive")
+	}
+	if ask && jsonOutput {
+		return errors.New("-ask and -json are mutually exclusive")
+	}
+	return nil
 }
 
 func parseMulticastAddress(value string) (netip.Addr, uint16, error) {

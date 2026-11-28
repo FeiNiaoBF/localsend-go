@@ -82,7 +82,7 @@ app 层命令：
 - `AcceptTransfer(sessionID)`：接受 offered 会话；
 - `RejectTransfer(sessionID)`：拒绝 offered 会话；
 - `CancelReceive(sessionID)`：取消 accepted 或正在上传的会话；offered 仍应使用拒绝命令；
-- 接收未启用时返回 `ErrReceiveDisabled`；
+- 接收未启用时返回 `ErrReceiveDisabled`；app 还导出 `ErrReceiveOfferNotFound`、`ErrReceiveOfferNotPending`、`ErrReceiveSessionNotFound`、`ErrReceiveSessionNotActive`，UI 不需要 import transfer 判断常见错误；
 - rejected/cancelled 会话不保留在 `Sessions()` 中，UI 通过事件观察终态。
 
 CLI 授权行为不变：`-receive-dir` 开启路由，`-accept` 自动接受；ask 模式目前只能由 app/transfer 消费者触发，CLI 没有新参数。app 的 `ReceiveApproval` 为空时从旧 `AcceptTransfers` 映射为 auto/deny；显式 `ReceiveApproval` 优先。

@@ -89,7 +89,7 @@ func (s *Service) RejectSession(sessionID string) error
 - 只允许从 `offered` 转换；接受成功返回 nil，拒绝成功返回 nil。
 - 会话不存在、已超时、已拒绝、已取消或已接受时返回可识别的错误，不产生第二次终态。
 - `AcceptSession` 成功后，等待中的 `prepare-upload` 返回 200 和 Token；`RejectSession` 成功后返回 403。
-- S13 再包装为 app 的 `AcceptTransfer`、`RejectTransfer`、`CancelReceive`；S12 不新增 CLI 参数。
+- S13 再包装为 app 的 `AcceptTransfer`、`RejectTransfer`、`CancelReceive`，并提供 app 级错误别名；S12 不新增 CLI 参数。
 
 ### 快照
 

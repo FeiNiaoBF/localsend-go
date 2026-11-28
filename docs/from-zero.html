@@ -924,10 +924,20 @@ discoveryService, err := discovery.New(discovery.Config{
 mux := http.NewServeMux()
 discoveryService.RegisterRoutes(mux)
 
+approval := cfg.ReceiveApproval
+if approval == "" {
+    if cfg.AcceptTransfers {
+        approval = transfer.ApprovalAuto
+    } else {
+        approval = transfer.ApprovalDeny
+    }
+}
+
 if cfg.ReceiveDir != "" {
     transferService, err = transfer.New(transfer.Config{
         ReceiveDir: cfg.ReceiveDir,
-        Accept: cfg.AcceptTransfers,
+        Approval: approval,
+        OfferTimeout: cfg.OfferTimeout,
     })
     transferService.RegisterRoutes(mux)
 }</code></pre>
@@ -1058,7 +1068,7 @@ if cfg.ReceiveDir != "" {
             <tbody>
               <tr><td><code>deny</code></td><td>立即返回 403，不创建可见会话。</td><td>CLI 未加 <code>-accept</code></td></tr>
               <tr><td><code>auto</code></td><td>立即接受，返回 session ID 和每文件 Token。</td><td>CLI 加 <code>-accept</code></td></tr>
-              <tr><td><code>ask</code></td><td>创建 <code>offered</code> 会话，等待接受/拒绝/超时。</td><td>transfer 核心与测试；app/CLI 未接</td></tr>
+              <tr><td><code>ask</code></td><td>创建 <code>offered</code> 会话，等待接受/拒绝/超时。</td><td>transfer 核心与 app 命令；CLI 未接</td></tr>
             </tbody>
           </table>
         </div>
@@ -1192,7 +1202,7 @@ POST /api/localsend/v2/cancel          →  handleCancel
           <h2>当前状态：为什么你会觉得“看不懂”</h2>
         </div>
         <p class="section-intro">
-          代码里同时有“当前 CLI 能用的功能”和“为未来 UI 准备的功能”。这不是你的错觉，而是项目处在一个半接线的阶段。
+          项目已经把 transfer 的逐次授权能力接到了 app 命令面；CLI 和 MyGo UI 仍未接入。
         </p>
 
         <div class="wiring" aria-label="S12 核心到入口的接线状态">
@@ -1200,10 +1210,10 @@ POST /api/localsend/v2/cancel          →  handleCancel
             <strong>transfer 核心</strong>
             <span><code>ApprovalAsk</code><br><code>AcceptSession</code> / <code>RejectSession</code><br><code>offered</code> 快照与事件<br>已有测试</span>
           </div>
-          <div class="wire-arrow missing">→</div>
-          <div class="wire-box missing">
+          <div class="wire-arrow done">→</div>
+          <div class="wire-box done">
             <strong>app 命令面</strong>
-            <span>缺少 <code>AcceptTransfer</code> / <code>RejectTransfer</code> 包装；<br><code>app.New</code> 仍只传 <code>Accept</code>。</span>
+            <span><code>ReceiveApproval</code><br><code>AcceptTransfer</code> / <code>RejectTransfer</code><br><code>CancelReceive</code></span>
           </div>
           <div class="wire-arrow missing">→</div>
           <div class="wire-box missing">
@@ -1220,7 +1230,7 @@ POST /api/localsend/v2/cancel          →  handleCancel
               <tr><td>接收文件、Token、临时文件、校验、rename</td><td><span class="status live">已实现</span></td><td>CLI 可用 <code>-accept</code> 自动接收。</td></tr>
               <tr><td>发送文件、目标解析、固定指纹</td><td><span class="status live">已实现</span></td><td>顺序上传；官方核心路径已验证。</td></tr>
               <tr><td>接收事件与 <code>Sessions()</code></td><td><span class="status partial">核心和 app 已提供</span></td><td>CLI 不打印事件；UI 未接入。</td></tr>
-              <tr><td>逐次授权 <code>ask</code></td><td><span class="status partial">核心已实现</span></td><td>app/CLI 没有入口；只有测试能触发。</td></tr>
+              <tr><td>逐次授权 <code>ask</code></td><td><span class="status partial">核心和 app 已提供</span></td><td>CLI 无入口；测试或未来 UI 可调用 app 命令。</td></tr>
               <tr><td>PIN、部分接受、断点续传、并行发送</td><td><span class="status plan">未实现</span></td><td>不要从已有代码推断这些能力。</td></tr>
               <tr><td>MyGo 桌面 UI</td><td><span class="status plan">未实现</span></td><td>阶段 2 规划。</td></tr>
             </tbody>
@@ -1329,7 +1339,7 @@ go test ./... -count=1</code></pre>
       </section>
 
       <footer class="footer">
-        <p><strong>这份导读的边界</strong>：它解释当前代码和调用关系，不替代协议契约、验收记录或官方互通结论。当前 CLI 的接收行为仍是默认拒绝或 <code>-accept</code> 自动接受；ask 模式尚未接入 app/CLI。</p>
+        <p><strong>这份导读的边界</strong>：它解释当前代码和调用关系，不替代协议契约、验收记录或官方互通结论。当前 CLI 的接收行为仍是默认拒绝或 <code>-accept</code> 自动接受；ask 模式已接入 app 命令，CLI/UI 尚未接入。</p>
         <div class="footer-links">
           <a href="architecture.md">架构说明</a>
           <a href="protocol.md">协议契约</a>

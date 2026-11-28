@@ -5,7 +5,7 @@ Instructions for coding agents working in this repository. Humans should start a
 ## Project state
 
 - Go module `localsend-go`, Go 1.27.3, CLI in `cmd/cli`.
-- Current deliverable is the stage 1 protocol MVP as runnable source: LocalSend v2.2 device discovery, file receive, and file send. The MyGo desktop UI is planned; no UI code exists yet.
+- Current deliverable is the stage 1 protocol MVP as runnable source: LocalSend v2.2 device discovery, file receive, and file send. A MyGo desktop capability spike exists at `cmd/desktop-spike` behind the `mygo` build tag; no production desktop UI exists yet.
 - Target official client: LocalSend 1.18.2. Core bidirectional interoperability has been verified; PIN, official error injection, Linux/macOS runtime, and cross-VLAN/VPN are not covered.
 - Verified on Windows 11 x64. Linux and macOS have only been cross-compiled, not run.
 - Current status and limits: [README.md](README.md). Exact checks and unverified items: [docs/verification.md](docs/verification.md). Future stages: [docs/roadmap.md](docs/roadmap.md).
@@ -70,7 +70,7 @@ go run ./cmd/cli send -h
 - Dependency direction is one-way: `cmd/cli → internal/app → discovery/transfer/httpserver → protocol/security`. `internal/protocol/v2` and `internal/security` must not import feature packages or UI code.
 - `internal/discovery` owns multicast, registration, and the device store. `internal/transfer` owns receive sessions and the send path. `internal/httpserver` owns listening, TLS wrapping, and connection limits.
 - The future UI must call application-level commands and subscribe to state/events through `internal/app`; it must not import protocol or transfer internals.
-- Prefer the standard library. The only external dependencies are `golang.org/x/net/ipv4` for multicast interface control and `golang.org/x/sys/unix` for Linux `SO_REUSEPORT`; explain any new dependency by its concrete need.
+- Prefer the standard library. The production CLI dependencies are `golang.org/x/net/ipv4` for multicast interface control and `golang.org/x/sys/unix` for Linux `SO_REUSEPORT`. MyGo v0.7.4 is a spike-only dependency behind the `mygo` build tag; do not import it into production packages until the desktop capability check is accepted.
 - Add structure when a delivered feature needs it. Avoid speculative abstractions, service decomposition, dependency injection frameworks, and event buses.
 
 ## Protocol and security invariants

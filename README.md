@@ -29,7 +29,7 @@
 | 桌面 UI | 未实现 | 规划见[路线图](docs/roadmap.md) |
 | 官方客户端互通 | 核心已验证 | LocalSend 1.18.2 的双向发现、双向文件、空/100 MiB、拒绝和取消已实测；PIN、错误注入和平台矩阵未覆盖 |
 
-尚未实现：PIN 授权、部分接受、并行发送、断点续传、IPv6 组播、legacy 子网扫描、Stale 离线状态、网络变化后的自动恢复。CLI 已提供 `-ask`；MyGo UI 尚未实现。完整官方矩阵的暂缓项见[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
+尚未实现：PIN 授权、部分接受、并行发送、断点续传、IPv6 组播、legacy 子网扫描、Stale 离线状态、网络变化后的自动恢复。CLI 已提供 `-ask`；MyGo native UI 能力 spike 已存在，但正式 UI 尚未实现。完整官方矩阵的暂缓项见[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
 
 ## 快速开始（从源码运行）
 
@@ -104,6 +104,7 @@ HTTPS 使用自签名证书。发现阶段接受当前有效、自签名的对�
 | 修改文件发送 | [文件发送实现说明](docs/send.md) |
 | 知道跑过什么、什么还没验证 | [验证记录](docs/verification.md) |
 | 看后续阶段和桌面计划 | [路线图](docs/roadmap.md) |
+| 看 MyGo 能力验证结果 | [MyGo spike](docs/mygo-spike.md) |
 | 理解决策背景和取舍 | [决策记录](docs/decisions/README.md) |
 | 了解协议适配、许可与主要风险 | [2026-11-11 前期检查](docs/archive/2026-11-11-initial-assessment.md) |
 | 对照官方协议 | [LocalSend Protocol](https://github.com/localsend/protocol) |

@@ -213,7 +213,7 @@ Go 没有异常。错误是值，函数逐层返回 `error`；中间层用 `%w` 
 4. **网络发现**：Beej UDP 章节、Go `net`、`x/net/ipv4`、`multicast.go`、Wireshark。
 5. **TLS 与并发**：`crypto/tls`、OWASP、Go Blog Context、Race Detector、`session.go`、`events.go`。
 6. **架构与协议**：Composition Root、`docs/architecture.md`、LocalSend protocol、`docs/protocol.md`。
-7. **后补**：`offer.go`、S12/S13 的接线状态、MyGo UI。
+7. **后补**：`offer.go`、S14 CLI ask、MyGo UI。
 
 ## 6. 搜索关键词
 

@@ -83,7 +83,7 @@ flowchart LR
 
 - 没有桌面 UI；`cmd/desktop`、`ui/mygo/` 仍是计划。
 - 没有持久化设备表、历史记录或收藏设备。
-- 没有 PIN、部分接受、断点续传、并行发送；接收进度事件已在核心提供，但 CLI 尚未消费，UI 尚未实现。
+- 没有 PIN、部分接受、断点续传、并行发送；接收 offer 事件已由 CLI 消费，进度事件仍未被 CLI 消费，UI 尚未实现。
 - 没有网络变化监听；切换 Wi-Fi、VPN 或休眠恢复后需要重启进程。
 - 官方 LocalSend 1.18.2 的核心互通已验证；PIN、官方错误注入、Linux/macOS 实机和跨 VLAN/VPN 仍未验证。
 

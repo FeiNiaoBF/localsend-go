@@ -89,7 +89,7 @@ go run ./cmd/cli send -to https://192.168.1.20:53317 `
 
 HTTPS 使用自签名证书。发现阶段接受当前有效、自签名的对端证书并记录其 SHA-256（TOFU）；发送端在文件传输连接中固定该指纹，不匹配就失败，不会降级为 TOFU 或明文 HTTP。程序没有全局关闭证书校验。HTTP 模式没有身份认证，Token 和 IP 绑定只能防止误用，不能防止局域网内的主动攻击。
 
-接收端默认拒绝写入；只有同时配置 `-receive-dir` 和 `-accept` 才会接受上传。信任流程和接收授权的取舍见[决策记录](docs/decisions/README.md)。
+接收端默认拒绝写入；`-ask` 和 `-accept` 都要求 `-receive-dir`，`-accept` 自动接受，`-ask` 逐次确认。信任流程和接收授权的取舍见[决策记录](docs/decisions/README.md)。
 
 ## 文档地图
 

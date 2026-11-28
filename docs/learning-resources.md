@@ -1,7 +1,7 @@
 # 学习资料地图
 
 **日期：** 2026-11-28  
-**范围：** 为理解 `localsend-go` 需要补的 Go、网络、TLS、并发、文件安全和架构知识。  
+**范围：** 为理解 `localsend-go` 需要补的 Go、网络、错误处理、TLS、并发、文件安全和架构知识。
 **性质：** 导读和外部资料索引，不是协议契约；项目行为以代码和正式文档为准。
 
 先读项目内的 [从零走一遍（HTML）](from-zero.html)、[架构说明](architecture.md)、[协议契约](protocol.md) 和 [接收说明](transfer.md)。外部资料用来补概念，不替代项目证据。
@@ -18,8 +18,9 @@
 | 6 | 并发、取消与状态 | 为什么有 `session.mu`、`eventMu`、`context`、事件 channel？ | `internal/transfer/session.go`、`events.go`、`internal/app/app.go` | 重要 |
 | 7 | 文件 I/O 与完整性 | 为什么先写临时文件？SHA-256、`fsync`、`rename` 各做什么？ | `internal/transfer/handlers.go` | 必学 |
 | 8 | 架构与生命周期 | 为什么有 `app.go`？谁负责启动、关停和依赖组装？ | `internal/app/app.go`、[架构说明](architecture.md) | 重要 |
-| 9 | 测试、调试与抓包 | 怎么验证协议路径和并发行为？ | `*_test.go`、`httptest`、Wireshark | 实践 |
-| 10 | LocalSend 协议与未来 UI | 协议 v2.2 的边界在哪？S12 ask 为什么还没接到 CLI？ | [协议契约](protocol.md)、[决策 0007](decisions/0007-receive-offer-contract.md) | 后补 |
+| 9 | 错误处理与错误链 | `%w`、`errors.Is`、`errors.As`、哨兵错误和边界映射怎么用？ | `internal/transfer/handlers.go`、`internal/transfer/send.go`、`internal/app/receive.go` | 必学 |
+| 10 | 测试、调试与抓包 | 怎么验证协议路径和并发行为？ | `*_test.go`、`httptest`、Wireshark | 实践 |
+| 11 | LocalSend 协议与未来 UI | 协议 v2.2 的边界在哪？S12 ask 为什么还没接到 CLI？ | [协议契约](protocol.md)、[决策 0007](decisions/0007-receive-offer-contract.md) | 后补 |
 
 ## 2. 为什么有 app.go
 
@@ -42,7 +43,7 @@ internal/transfer    只做文件协议和会话
 
 ## 3. 最小资料包
 
-先看这八个链接，其他按需查：
+先看这九个链接，其他按需查：
 
 1. [Go 语言之旅（中文）](https://tour.go-zh.org/)
 2. [Effective Go](https://go.dev/doc/effective_go)
@@ -51,7 +52,8 @@ internal/transfer    只做文件协议和会话
 5. [Go `net/http` 文档](https://pkg.go.dev/net/http)
 6. [Go Blog: Context](https://go.dev/blog/context)
 7. [Go Race Detector](https://go.dev/blog/race-detector)
-8. [LocalSend Protocol 仓库](https://github.com/localsend/protocol)
+8. [Working with Errors in Go 1.13](https://go.dev/blog/go1.13-errors)
+9. [LocalSend Protocol 仓库](https://github.com/localsend/protocol)
 
 ## 4. 按分类的资料
 
@@ -152,6 +154,39 @@ ip.dst == 224.0.0.167
 
 `Standard Package Layout`（Ben Johnson）和 `Packages as layers` 可以读思想，但它们是 2016 年后的个人观点，不是 Go 官方布局规范。不要为了套目录而重构。
 
+### 错误处理与错误链
+
+Go 没有异常。错误是值，函数逐层返回 `error`；中间层用 `%w` 包装上下文，上层用 `errors.Is` / `errors.As` 分类，最后在 HTTP 或 CLI 边界映射成状态码和用户消息。
+
+关键术语：
+
+- **错误传播（error propagation）**：底层返回，调用方显式 `return`，不是自动抛出。
+- **错误包装（error wrapping）**：`fmt.Errorf("operation: %w", err)`，保留错误链。
+- **哨兵错误（sentinel error）**：固定的包级错误值，用 `errors.Is` 判断。
+- **自定义错误类型**：带结构化字段，用 `errors.As` 取出。
+- **错误边界**：handler 或 CLI 决定 4xx/5xx、用户消息和日志，不把内部细节直接暴露出去。
+
+项目例子：
+
+- `internal/transfer/handlers.go`：`errors.Is(err, errSessionActive)` 映射为 `409`，`errTooManySessions` 映射为 `429`。
+- `internal/transfer/send.go`：`*StatusError` 保存远端 HTTP 状态码；测试用 `errors.As` 取出。
+- `internal/app/receive.go`：app 暴露 `ErrReceiveOfferNotFound` 等哨兵错误，UI 用 `errors.Is` 判断。
+- `internal/discovery/multicast.go`、`internal/transfer/send.go`：`errors.Join` 合并多个网卡或地址的错误。
+- `internal/security/identity.go`：`fmt.Errorf("load certificate pair: %w", err)` 给底层 I/O 错误加操作上下文。
+
+注意：Go 的错误链不是调用栈。它记录“原因链”，不自动记录函数栈。
+
+资料：
+
+- [Working with Errors in Go 1.13](https://go.dev/blog/go1.13-errors)：最重要的一篇。
+- [Go `errors` 包文档](https://pkg.go.dev/errors)：`Is`、`As`、`Join`、`Unwrap`。
+- [Errors are values](https://go.dev/blog/errors-are-values)：为什么错误是值。
+- [Error handling and Go](https://go.dev/blog/error-handling-and-go)：基础模式。
+- [Go Wiki: Error Values FAQ](https://go.dev/wiki/ErrorValueFAQ)：包装和比较的常见问题。
+- [Google Go Style: Errors](https://google.github.io/styleguide/go/best-practices.html#errors)：`%w` 的工程边界。
+- [Programming with errors — Peter Bourgon](https://peter.bourgon.org/blog/2019/09/11/programming-with-errors)：错误分类和 API 设计。
+- [Don't just check errors, handle them gracefully](https://dave.cheney.net/2016/04/27/dont-just-check-errors-handle-them-gracefully)：设计思想，选看。
+
 ### 测试、调试与抓包
 
 - [Go `testing`](https://pkg.go.dev/testing)
@@ -174,10 +209,11 @@ ip.dst == 224.0.0.167
 
 1. **能运行、能读入口**：`docs/from-zero.html`、Go 语言之旅、`cmd/cli/main.go`、`app.New`。
 2. **接收文件**：MDN HTTP、`handlePrepareUpload`、`handleUpload`、临时文件和 rename。
-3. **网络发现**：Beej UDP 章节、Go `net`、`x/net/ipv4`、`multicast.go`、Wireshark。
-4. **TLS 与并发**：`crypto/tls`、OWASP、Go Blog Context、Race Detector、`session.go`、`events.go`。
-5. **架构与协议**：Composition Root、`docs/architecture.md`、LocalSend protocol、`docs/protocol.md`。
-6. **后补**：`offer.go`、S12/S13 的接线状态、MyGo UI。
+3. **错误处理**：`Working with Errors in Go 1.13`、`handlers.go` 里的 `errors.Is`、`send.go` 里的 `StatusError` 和 `errors.As`。
+4. **网络发现**：Beej UDP 章节、Go `net`、`x/net/ipv4`、`multicast.go`、Wireshark。
+5. **TLS 与并发**：`crypto/tls`、OWASP、Go Blog Context、Race Detector、`session.go`、`events.go`。
+6. **架构与协议**：Composition Root、`docs/architecture.md`、LocalSend protocol、`docs/protocol.md`。
+7. **后补**：`offer.go`、S12/S13 的接线状态、MyGo UI。
 
 ## 6. 搜索关键词
 
@@ -192,4 +228,6 @@ LocalSend protocol v2.2 prepare-upload
 Wireshark filter udp port 53317
 Go composition root package design
 Go race detector concurrency test
+Go error wrapping %w errors.Is errors.As
+Go errors.Join sentinel error custom error type
 ```

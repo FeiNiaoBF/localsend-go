@@ -20,7 +20,7 @@
 | 8 | 架构与生命周期 | 为什么有 `app.go`？谁负责启动、关停和依赖组装？ | `internal/app/app.go`、[架构说明](architecture.md) | 重要 |
 | 9 | 错误处理与错误链 | `%w`、`errors.Is`、`errors.As`、哨兵错误和边界映射怎么用？ | `internal/transfer/handlers.go`、`internal/transfer/send.go`、`internal/app/receive.go` | 必学 |
 | 10 | 测试、调试与抓包 | 怎么验证协议路径和并发行为？ | `*_test.go`、`httptest`、Wireshark | 实践 |
-| 11 | LocalSend 协议与未来 UI | 协议 v2.2 的边界在哪？S12 ask 为什么还没接到 CLI？ | [协议契约](protocol.md)、[决策 0007](decisions/0007-receive-offer-contract.md) | 后补 |
+| 11 | LocalSend 协议与未来 UI | 协议 v2.2 的边界在哪？CLI `-ask` 如何消费 app offer？ | [协议契约](protocol.md)、[决策 0007](decisions/0007-receive-offer-contract.md) | 后补 |
 
 ## 2. 为什么有 app.go
 

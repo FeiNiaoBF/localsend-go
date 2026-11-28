@@ -9,5 +9,6 @@
 - [0005 设备存活使用公告心跳和 LastSeen 过期](0005-device-liveness.md)
 - [0006 接收取消与完成按会话锁和事件锁序列化](0006-receive-terminal-race.md)
 - [0007 接收逐次授权的 offer 契约](0007-receive-offer-contract.md)
+- [0008 CLI 使用 -ask 进行逐次接收确认](0008-cli-ask.md)
 
 新增记录时复制现有文件的结构，使用下一个编号，并更新本索引。

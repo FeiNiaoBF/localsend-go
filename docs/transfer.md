@@ -30,9 +30,10 @@ go run ./cmd/cli -alias "Go Device" `
 
 - 只给 `-receive-dir`：`prepare-upload` 返回 403，不接收文件。
 - 两者都不给：不注册上传路由，接收功能关闭。
-- 只给 `-accept`：CLI 启动前报错。
+- 只给 `-accept` 或 `-ask`：CLI 启动前报错。
+- `-ask`：显示 offer，读取 `y`/`n`；EOF 拒绝待确认 offer。
 
-CLI 只有两种模式：默认拒绝，或 `-accept` 自动接受；没有交互式提示，也没有 PIN。transfer 和 app 核心已支持 `ApprovalAsk`（逐次授权）及 `AcceptTransfer`/`RejectTransfer`/`CancelReceive`，CLI 提示和 UI 尚未接入，见[决策 0007](decisions/0007-receive-offer-contract.md)。
+CLI 支持三种接收模式：默认拒绝、`-accept` 自动接受、`-ask` 逐次确认。`-ask` 必须配合 `-receive-dir`，不能与 `-accept` 或 `-json` 同用；app/UI 可继续使用 `AcceptTransfer`/`RejectTransfer`/`CancelReceive`。取舍见[决策 0007](decisions/0007-receive-offer-contract.md)和[决策 0008](decisions/0008-cli-ask.md)。
 
 ## 3. 会话与文件处理
 
@@ -85,7 +86,7 @@ app 层命令：
 - 接收未启用时返回 `ErrReceiveDisabled`；app 还导出 `ErrReceiveOfferNotFound`、`ErrReceiveOfferNotPending`、`ErrReceiveSessionNotFound`、`ErrReceiveSessionNotActive`，UI 不需要 import transfer 判断常见错误；
 - rejected/cancelled 会话不保留在 `Sessions()` 中，UI 通过事件观察终态。
 
-CLI 授权行为不变：`-receive-dir` 开启路由，`-accept` 自动接受；ask 模式目前只能由 app/transfer 消费者触发，CLI 没有新参数。app 的 `ReceiveApproval` 为空时从旧 `AcceptTransfers` 映射为 auto/deny；显式 `ReceiveApproval` 优先。
+CLI 授权：`-receive-dir` 开启路由，`-accept` 自动接受，`-ask` 逐次确认；`-ask` 需要 `-receive-dir`，不能与 `-accept` 或 `-json` 同用。app 的 `ReceiveApproval` 为空时从旧 `AcceptTransfers` 映射为 auto/deny；显式 `ReceiveApproval` 优先。
 
 ## 5. 资源上限
 
@@ -116,7 +117,7 @@ CLI 授权行为不变：`-receive-dir` 开启路由，`-accept` 自动接受；
 
 - **无 PIN。** 接收方不设置 PIN；发送方要求 PIN 的场景不在范围内。
 - **无部分接受。** `prepare-upload` 要么接受全部文件，要么整体拒绝。
-- **CLI 无 ask。** 核心支持 `ApprovalAsk`，但 CLI 仍只有自动接受/默认拒绝；交互提示需要后续切片。
+- **CLI ask 是终端模式。** `-ask` 已接入 stdin 提示，但没有桌面 UI、拖放或托盘。
 - **无断点续传和重试语义。** 失败文件标记为 failed，重复上传返回 409；发送方需要重新协商会话。
 - **CLI 不输出接收事件。** 核心已提供 `ReceiveEvents()`/`Sessions()`，但 CLI 仍只打印接收日志；UI 接入后再消费事件。
 - **进程崩溃可能遗留临时文件。** 正常退出、取消和过期会清理；强制终止或断电后不会在下次启动时自动清扫 `.localsend-*.part`。
@@ -145,4 +146,4 @@ go run ./cmd/cli -alias "Go Device" `
 - 失败文件不让会话无限重试；发送方重新 `prepare-upload` 更清晰。
 - 会话过期时间按最后一次活动计算；上传进行中的会话不清理。
 - 接收授权用两个显式 flag，而不是“有目录就收”，避免默认暴露写入能力。
-- 接收事件、offer 和接受/拒绝命令已在 transfer 核心提供；CLI 仍通过日志确认接收结果，app/UI 接入后消费 `ReceiveEvents()`、`Sessions()` 和命令。
+- 接收事件、offer 和接受/拒绝命令已在 transfer/app/CLI 提供；CLI `-ask` 消费 offered/cancelled 事件，UI 后续消费 `ReceiveEvents()`、`Sessions()` 和命令。

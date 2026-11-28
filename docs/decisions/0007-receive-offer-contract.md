@@ -1,6 +1,6 @@
 # 0007 接收逐次授权的 offer 契约
 
-- **状态：** 已接受（S12 transfer 核心和 S13 app 命令已实现；CLI ask/UI 待后续）
+- **状态：** 已接受（S12 transfer、S13 app 和 S14 CLI `-ask` 已实现；桌面 UI 待后续）
 - **日期：** 2026-11-22
 - **范围：** transfer 接收端的待确认 offer、接受/拒绝命令、超时和事件
 - **相关：** [接收说明](../transfer.md)、[验证记录](../verification.md)、[接收授权决策 0003](0003-receive-authorization.md)
@@ -122,7 +122,7 @@ func (s *Service) RejectSession(sessionID string) error
 
 ## 后果
 
-- S12 transfer 核心和 S13 app 命令已实现 `ApprovalAsk`、`AcceptSession`、`RejectSession`、`CancelSession` 和 offer 事件；CLI ask 和 UI 交互仍未接入。
+- S12 transfer、S13 app 和 S14 CLI `-ask` 已实现 `ApprovalAsk`、`AcceptSession`、`RejectSession`、`CancelSession` 和 offer 事件；桌面 UI 尚未接入。
 - S12 完成后需要更新 transfer 文档、协议状态码说明和验证记录。
 - 官方客户端在 30 秒前是否放弃等待尚未实测；S12 不声称官方手工接受/拒绝互通。
 - 待确认 offer 占用会话和 HTTP 连接，必须由超时、发送方断开和 service close 释放。

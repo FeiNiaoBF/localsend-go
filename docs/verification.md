@@ -6,7 +6,7 @@
 
 ## 1. 结论
 
-确定性的协议解析、会话状态、校验、取消、清理、S12 逐次授权核心和 S13 app 命令由 Go 测试覆盖。官方 LocalSend 1.18.2 已完成双向发现、Go→官方显式 URL/alias、官方 GUI→Go 1 KiB、官方 CLI→Go 空文件/100 MiB、拒绝、取消和 HTTP 混合协议；PIN 未实现，官方错误注入矩阵、Linux/macOS 实机、跨 VLAN/VPN 仍未验证。
+确定性的协议解析、会话状态、校验、取消、清理、S12 逐次授权核心、S13 app 命令和 S14 CLI ask 由 Go 测试覆盖。官方 LocalSend 1.18.2 已完成双向发现、Go→官方显式 URL/alias、官方 GUI→Go 1 KiB、官方 CLI→Go 空文件/100 MiB、拒绝、取消和 HTTP 混合协议；PIN 未实现，官方错误注入矩阵、Linux/macOS 实机、跨 VLAN/VPN 仍未验证。
 
 Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官方客户端兼容。
 
@@ -14,7 +14,7 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 
 | 日期 | 检查 | 命令 | 结果 |
 | --- | --- | --- | --- |
-| 2026-11-28 | 单元与集成测试 | `go test ./... -count=1` | 153 passed，7 个包 |
+| 2026-11-28 | 单元与集成测试 | `go test ./... -count=1` | 164 passed，7 个包 |
 | 2026-11-21 | 静态检查 | `go vet ./...` | 无输出，退出码 0 |
 | 2026-11-21 | 本机构建 | `go build ./...` | 通过 |
 | 2026-11-21 | Linux 交叉编译 | `GOOS=linux go build ./...` | 通过 |
@@ -91,7 +91,7 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 取消与完成按会话状态锁和会话级事件锁序列化：取消先赢时不发布、不发该会话后续事件；所有文件已终态后完成优先，迟到的取消不产生 `cancelled`。
 - CLI 参数、日志和 `-accept` 行为保持不变。
 
-新增测试覆盖事件顺序、文件失败、取消、过期、服务关闭、通道满时快照恢复、取消/完成并发线性化、accepted 在取消后不再发送、取消后的文件事件抑制、多文件取消事件顺序、Removed 事件在目标解析中的处理，以及 app 级真实 HTTP 接收事件。事件转换和发送按 session 级 `eventMu` 序列化。当前 `go test ./... -count=1` 为 153 passed，`go vet ./...` 干净，`gofmt -l internal cmd` 无输出。
+新增测试覆盖事件顺序、文件失败、取消、过期、服务关闭、通道满时快照恢复、取消/完成并发线性化、accepted 在取消后不再发送、取消后的文件事件抑制、多文件取消事件顺序、Removed 事件在目标解析中的处理，以及 app 级真实 HTTP 接收事件。事件转换和发送按 session 级 `eventMu` 序列化。当前 `go test ./... -count=1` 为 164 passed，`go vet ./...` 干净，`gofmt -l internal cmd` 无输出。
 
 ## 7. S12 接收逐次授权核心
 
@@ -101,7 +101,7 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - `OfferTimeout` 默认 30 秒，测试使用短超时；发送端 `sendPrepareTimeout` 为 40 秒，transport `ResponseHeaderTimeout` 为 45 秒。
 - transfer 测试覆盖接受、拒绝、超时、发送方断开、服务关闭、重复命令、接受前无 Token/无临时文件，以及 prepare 响应头超时覆盖关系。
 
-当前 `go test ./... -count=1` 为 153 passed。官方客户端手工接受/拒绝和 CLI ask 尚未接入；S13 app 命令见下一节。
+当前 `go test ./... -count=1` 为 164 passed。官方客户端手工接受/拒绝和 UI 尚未覆盖；S13 app 命令见下一节。
 
 ## 8. S13 app 接收命令
 
@@ -111,9 +111,18 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - app 事件常量补齐 `ReceiveOffered`、`ReceiveRejected`。
 - rejected/cancelled 会话不保留在 `Sessions()` 中；UI 通过事件观察终态，或重新读取快照。
 
-新增 app 级真实 HTTP 测试覆盖 accept 后上传、reject、timeout、accepted/活动上传 cancel、接收禁用、legacy deny 和 app 错误类型。当前 `go test ./... -count=1` 为 153 passed；官方客户端手工接受/拒绝、CLI ask 和 UI 仍未验证。
+新增 app 级真实 HTTP 测试覆盖 accept 后上传、reject、timeout、accepted/活动上传 cancel、接收禁用、legacy deny 和 app 错误类型。当前 `go test ./... -count=1` 为 164 passed；官方客户端手工接受/拒绝、CLI ask 端到端和 UI 仍未验证。
 
-## 9. 记录规则
+## 9. S14 CLI -ask
+
+- `discover` 新增 `-ask`：要求 `-receive-dir`，与 `-accept`、`-json` 互斥。
+- 收到 offered 后显示发送方和文件列表；`y` 接受、`n`/空行拒绝；EOF 拒绝待确认和后续 offer。
+- 多个 offer 串行排队；取消、拒绝和超时由 app 事件驱动，不阻塞 CLI 事件消费。
+- 默认拒绝和 `-accept` 自动接受保持不变；CLI 仍没有 PIN、部分接受或 UI。
+
+新增 CLI ask 测试覆盖 accept、reject、EOF 和 flag 校验。当前 `go test ./... -count=1` 为 164 passed；官方客户端手工 ask、MyGo UI 尚未验证。
+
+## 10. 记录规则
 
 - 每次执行检查后更新日期、命令、环境和结果；无法执行的项目保持明确标注。
 - 不在 README 或功能文档里另写一份测试计数或命令结果；这些文档链接到本页。

@@ -686,8 +686,8 @@
         <div class="hero-meta" aria-label="本文范围">
           <span class="badge"><strong>读者</strong> 新加入的开发者</span>
           <span class="badge"><strong>主线</strong> 发现 · 接收 · 发送</span>
-          <span class="badge accent">当前 CLI：自动接受或拒绝</span>
-          <span class="badge warn">S13 app：命令已接，CLI/UI 未接</span>
+          <span class="badge accent">CLI：拒绝 / 自动 / ask</span>
+          <span class="badge warn">S14 CLI：-ask 已接，MyGo UI 未接</span>
         </div>
       </header>
 
@@ -891,7 +891,7 @@ func run() int {
         <div class="grid-2">
           <div>
             <h3>1. 准备参数</h3>
-            <p><code>runDiscover</code> 读取别名、端口、组播地址、HTTPS、接收目录和 <code>-accept</code>。它先检查明显无效的值，例如端口越界、组播地址不是 IPv4 组播。</p>
+            <p><code>runDiscover</code> 读取别名、端口、组播地址、HTTPS、接收目录和 <code>-accept</code>/<code>-ask</code>。它先检查明显无效的值，例如端口越界、组播地址不是 IPv4 组播。</p>
             <h3>2. 构造 app</h3>
             <p><code>app.New</code> 做顺序很明确的五件事：加载身份、绑定 HTTPS 监听、构造 discovery、注册 HTTP 路由、按需构造 transfer。任何一步失败，已经打开的资源会关闭。</p>
             <h3>3. 启动</h3>
@@ -1068,7 +1068,7 @@ if cfg.ReceiveDir != "" {
             <tbody>
               <tr><td><code>deny</code></td><td>立即返回 403，不创建可见会话。</td><td>CLI 未加 <code>-accept</code></td></tr>
               <tr><td><code>auto</code></td><td>立即接受，返回 session ID 和每文件 Token。</td><td>CLI 加 <code>-accept</code></td></tr>
-              <tr><td><code>ask</code></td><td>创建 <code>offered</code> 会话，等待接受/拒绝/超时。</td><td>transfer 核心与 app 命令；CLI 未接</td></tr>
+              <tr><td><code>ask</code></td><td>创建 <code>offered</code> 会话，等待接受/拒绝/超时。</td><td>transfer、app 与 CLI；UI 未接</td></tr>
             </tbody>
           </table>
         </div>
@@ -1202,7 +1202,7 @@ POST /api/localsend/v2/cancel          →  handleCancel
           <h2>当前状态：为什么你会觉得“看不懂”</h2>
         </div>
         <p class="section-intro">
-          项目已经把 transfer 的逐次授权能力接到了 app 命令面；CLI 和 MyGo UI 仍未接入。
+          项目已经把 transfer 的逐次授权能力接到 app 命令面和 CLI `-ask`；MyGo UI 尚未接入。
         </p>
 
         <div class="wiring" aria-label="S12 核心到入口的接线状态">
@@ -1218,7 +1218,7 @@ POST /api/localsend/v2/cancel          →  handleCancel
           <div class="wire-arrow missing">→</div>
           <div class="wire-box missing">
             <strong>CLI / UI 入口</strong>
-            <span>CLI 只有 <code>-accept</code>；<br>没有 <code>-ask</code> 或交互提示；<br>MyGo UI 未实现。</span>
+            <span>CLI 有 <code>-accept</code> 和 <code>-ask</code>；<br>MyGo UI 未实现。</span>
           </div>
         </div>
 
@@ -1227,10 +1227,10 @@ POST /api/localsend/v2/cancel          →  handleCancel
             <thead><tr><th>能力</th><th>状态</th><th>说明</th></tr></thead>
             <tbody>
               <tr><td>UDP 组播发现、HTTP 注册、设备表</td><td><span class="status live">已实现</span></td><td>CLI 可见设备事件；官方核心路径已验证。</td></tr>
-              <tr><td>接收文件、Token、临时文件、校验、rename</td><td><span class="status live">已实现</span></td><td>CLI 可用 <code>-accept</code> 自动接收。</td></tr>
+              <tr><td>接收文件、Token、临时文件、校验、rename</td><td><span class="status live">已实现</span></td><td>CLI 可用 <code>-accept</code> 自动接收或 <code>-ask</code> 逐次确认。</td></tr>
               <tr><td>发送文件、目标解析、固定指纹</td><td><span class="status live">已实现</span></td><td>顺序上传；官方核心路径已验证。</td></tr>
               <tr><td>接收事件与 <code>Sessions()</code></td><td><span class="status partial">核心和 app 已提供</span></td><td>CLI 不打印事件；UI 未接入。</td></tr>
-              <tr><td>逐次授权 <code>ask</code></td><td><span class="status partial">核心和 app 已提供</span></td><td>CLI 无入口；测试或未来 UI 可调用 app 命令。</td></tr>
+              <tr><td>逐次授权 <code>ask</code></td><td><span class="status partial">核心、app、CLI 已提供</span></td><td><code>-ask</code> 提供终端提示；UI 未接入。</td></tr>
               <tr><td>PIN、部分接受、断点续传、并行发送</td><td><span class="status plan">未实现</span></td><td>不要从已有代码推断这些能力。</td></tr>
               <tr><td>MyGo 桌面 UI</td><td><span class="status plan">未实现</span></td><td>阶段 2 规划。</td></tr>
             </tbody>
@@ -1239,8 +1239,8 @@ POST /api/localsend/v2/cancel          →  handleCancel
 
         <div class="callout accent">
           <span class="callout-title">最重要的一句话</span>
-          当前正常 CLI 仍然只有两种接收模式：默认拒绝，或者 <code>-accept</code> 自动接受。
-          <code>ApprovalAsk</code> 是 transfer 核心能力，不是 CLI 已暴露的功能。
+          当前 CLI 有三种接收模式：默认拒绝、<code>-accept</code> 自动接受、<code>-ask</code> 逐次确认。
+          <code>ApprovalAsk</code> 已由 app 和 CLI <code>-ask</code> 暴露。
         </div>
       </section>
 
@@ -1339,7 +1339,7 @@ go test ./... -count=1</code></pre>
       </section>
 
       <footer class="footer">
-        <p><strong>这份导读的边界</strong>：它解释当前代码和调用关系，不替代协议契约、验收记录或官方互通结论。当前 CLI 的接收行为仍是默认拒绝或 <code>-accept</code> 自动接受；ask 模式已接入 app 命令，CLI/UI 尚未接入。</p>
+        <p><strong>这份导读的边界</strong>：它解释当前代码和调用关系，不替代协议契约、验收记录或官方互通结论。当前 CLI 支持默认拒绝、<code>-accept</code> 自动接受和 <code>-ask</code> 逐次确认；ask 模式已接入 app 和 CLI，MyGo UI 尚未接入。</p>
         <div class="footer-links">
           <a href="architecture.md">架构说明</a>
           <a href="protocol.md">协议契约</a>

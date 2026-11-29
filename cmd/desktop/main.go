@@ -1,7 +1,7 @@
 //go:build mygo
 
 // MyGo capability spike: native window, app event subscription, file picker,
-// receive offer confirmation, and state invalidation. Run with:
+// receive offer confirmation, send progress/cancel, and state invalidation. Run with:
 //
 //	go run -tags mygo ./cmd/desktop
 package main
@@ -23,12 +23,19 @@ import (
 type spike struct {
 	mu sync.Mutex
 
-	app    *app.App
-	win    *mygo.Window
-	cancel context.CancelFunc
-	status string
-	files  []string
-	offer  *app.ReceiveSession
+	app               *app.App
+	win               *mygo.Window
+	cancel            context.CancelFunc
+	status            string
+	files             []string
+	offer             *app.ReceiveSession
+	targetRef         string
+	targetFingerprint string
+	sending           bool
+	sendCancel        context.CancelFunc
+	sendFile          string
+	sendBytes         int64
+	sendTotal         int64
 }
 
 func main() {
@@ -60,6 +67,9 @@ func (s *spike) start() error {
 	}
 	s.cancel = func() {}
 	s.status = "starting app..."
+	// Optional explicit target for manual send-path checks; discovery remains the normal path.
+	s.targetRef = os.Getenv("SPIKE_TARGET")
+	s.targetFingerprint = os.Getenv("SPIKE_TARGET_FINGERPRINT")
 	application, err := app.NewUI(app.UIConfig{
 		Alias:           "MyGoSpike",
 		ReceiveDir:      filepath.Join(dir, "recv"),
@@ -72,6 +82,7 @@ func (s *spike) start() error {
 	s.app = application
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
+	slog.Info("spike started", "receive_dir", filepath.Join(dir, "recv"), "port", application.Port())
 	s.status = fmt.Sprintf("app port %d; waiting for devices", application.Port())
 	go func() {
 		if err := application.Run(ctx); err != nil {
@@ -115,7 +126,11 @@ func (s *spike) watchReceive() {
 			if s.offer != nil && s.offer.ID == event.SessionID {
 				s.offer = nil
 			}
-			s.status = fmt.Sprintf("receive %s: %v", event.State, event.Err)
+			if event.Err != nil {
+				s.status = fmt.Sprintf("receive %s: %v", event.State, event.Err)
+			} else {
+				s.status = fmt.Sprintf("receive %s", event.State)
+			}
 		}
 		s.mu.Unlock()
 		s.winInvalidate()
@@ -185,18 +200,122 @@ func (s *spike) answerOffer(accept bool) {
 	s.setStatus(map[bool]string{true: "accepted offer", false: "rejected offer"}[accept])
 }
 
+func (s *spike) sendTo(device app.Device) {
+	s.sendToTarget(device.Alias, device.Fingerprint)
+}
+
+func (s *spike) sendToTarget(ref, fingerprint string) {
+	s.mu.Lock()
+	if s.sending {
+		s.mu.Unlock()
+		return
+	}
+	files := append([]string(nil), s.files...)
+	if len(files) == 0 {
+		s.mu.Unlock()
+		s.setStatus("pick a file before sending")
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.sending = true
+	s.sendCancel = cancel
+	s.sendFile = ""
+	s.sendBytes = 0
+	s.sendTotal = 0
+	s.status = fmt.Sprintf("resolving %q", ref)
+	s.mu.Unlock()
+	s.winInvalidate()
+
+	target, err := s.app.ResolveTarget(ctx, ref, fingerprint, 5*time.Second)
+	if err != nil {
+		s.finishSend(fmt.Sprintf("resolve target: %v", err))
+		return
+	}
+	if _, err := s.app.Send(ctx, target, files, s.onSendEvent); err != nil {
+		s.mu.Lock()
+		stillSending := s.sending
+		s.mu.Unlock()
+		if stillSending {
+			s.finishSend(fmt.Sprintf("send failed: %v", err))
+		}
+	}
+}
+
+func (s *spike) onSendEvent(event app.SendEvent) {
+	s.mu.Lock()
+	switch event.State {
+	case app.SendPreparing:
+		s.status = "send preparing"
+	case app.SendUploading:
+		s.sendFile = event.FileName
+		s.sendBytes = event.Bytes
+		s.sendTotal = event.Total
+		s.status = fmt.Sprintf("sending %s (%d/%d bytes)", event.FileName, event.Bytes, event.Total)
+	case app.SendFileDone:
+		s.status = fmt.Sprintf("sent %s (%d bytes)", event.FileName, event.Bytes)
+	case app.SendCompleted:
+		s.sending = false
+		s.sendCancel = nil
+		s.status = "send completed"
+	case app.SendCancelled:
+		s.sending = false
+		s.sendCancel = nil
+		s.status = "send cancelled"
+	case app.SendFailed:
+		s.sending = false
+		s.sendCancel = nil
+		s.status = fmt.Sprintf("send failed: %v", event.Err)
+	}
+	s.mu.Unlock()
+	s.winInvalidate()
+}
+
+func (s *spike) finishSend(status string) {
+	s.mu.Lock()
+	cancel := s.sendCancel
+	s.sendCancel = nil
+	s.sending = false
+	if status != "" {
+		s.status = status
+	}
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	s.winInvalidate()
+}
+
+func (s *spike) cancelSend() {
+	s.mu.Lock()
+	cancel := s.sendCancel
+	if cancel != nil {
+		s.status = "cancelling send"
+	}
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	s.winInvalidate()
+}
+
 func (s *spike) view(c *ui.Context) {
 	s.mu.Lock()
 	status := s.status
 	files := append([]string(nil), s.files...)
 	offer := s.offer
 	devices := s.app.Devices()
+	targetRef := s.targetRef
+	targetFingerprint := s.targetFingerprint
+	sending := s.sending
+	sendFile := s.sendFile
+	sendBytes := s.sendBytes
+	sendTotal := s.sendTotal
 	s.mu.Unlock()
 
 	t := c.Theme()
 	ui.Column(c).Fill().Padding(22).Gap(12).Children(func() {
 		ui.Text(c, "MyGo capability spike").FontSize(24).Bold()
-		ui.Text(c, "Native window + app events + file picker + receive confirmation").FontSize(13).TextColor(t.TextMuted)
+		ui.Text(c, "Native window + app events + file picker + receive confirmation + send progress/cancel").FontSize(13).TextColor(t.TextMuted)
 		ui.Text(c, status).Wrap().TextColor(t.TextMuted)
 
 		ui.Row(c).Gap(8).Children(func() {
@@ -208,12 +327,29 @@ func (s *spike) view(c *ui.Context) {
 			}
 		})
 
+		if targetRef != "" {
+			ui.Textf(c, "Send target: %s", targetRef).FontSize(13)
+			if !sending {
+				if ui.Button(c, "Send to target").Clicked() {
+					go s.sendToTarget(targetRef, targetFingerprint)
+				}
+			}
+		}
+
 		ui.Text(c, "Nearby devices").FontSize(15).Bold()
 		if len(devices) == 0 {
 			ui.Text(c, "(none)").TextColor(t.TextMuted)
 		}
 		for _, device := range devices {
-			ui.Textf(c, "%s  %s", device.Alias, s.primaryAddressLabel(device)).FontSize(13)
+			device := device
+			ui.Row(c).Gap(8).Children(func() {
+				ui.Textf(c, "%s  %s", device.Alias, s.primaryAddressLabel(device)).FontSize(13)
+				if !sending {
+					if ui.Button(c, "Send").Clicked() {
+						go s.sendTo(device)
+					}
+				}
+			})
 		}
 
 		ui.Text(c, "Selected files").FontSize(15).Bold()
@@ -222,6 +358,23 @@ func (s *spike) view(c *ui.Context) {
 		}
 		for _, file := range files {
 			ui.Text(c, filepath.Base(file)).FontSize(13)
+		}
+
+		if sending {
+			ui.Text(c, "Sending").FontSize(15).Bold()
+			label := sendFile
+			if label == "" {
+				label = "(preparing)"
+			}
+			ui.Textf(c, "%s  %d / %d bytes", label, sendBytes, sendTotal).FontSize(13)
+			progress := 0.0
+			if sendTotal > 0 {
+				progress = float64(sendBytes) / float64(sendTotal)
+			}
+			ui.Progress(c, progress)
+			if ui.Button(c, "Cancel send").Clicked() {
+				go s.cancelSend()
+			}
 		}
 
 		if offer != nil {

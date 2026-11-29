@@ -9,7 +9,7 @@
 
 | 阶段 | 状态 | 工作范围 | 交付 |
 | --- | --- | --- | --- |
-| 0. 协议与环境验证 | 部分完成 | 固定 LocalSend v2.2 和官方 1.18.2 测试基线；准备隔离网络；验证 MyGo 的窗口、事件和文件选择能力 | 协议基线和 Windows 测试环境已完成；MyGo native 窗口/app/文件对话框 spike 已完成，见 [MyGo spike](mygo-spike.md)；选择返回、接收确认和进度待验证 |
+| 0. 协议与环境验证 | 部分完成 | 固定 LocalSend v2.2 和官方 1.18.2 测试基线；准备隔离网络；验证 MyGo 的窗口、事件和文件选择能力 | 协议基线和 Windows 测试环境已完成；MyGo native 窗口/app/文件对话框/选择返回/接收 Accept/Reject/发送进度与取消已验证，见 [MyGo spike](mygo-spike.md)；发现列表目标选择、错误状态、托盘和跨平台待验证 |
 | 1. 纯 Go 协议 MVP | 核心范围已完成 | 发现、HTTPS/TLS、上传协商、接收授权、流式传输、取消、失败清理、设备生命周期 | 可与官方客户端互传文件的 CLI；证据见[验证记录](verification.md)和[决策 0004](decisions/0004-s6-official-interop-scope.md) |
 | 2. 桌面 MVP | 规划 | 设备列表、文件选择、接收确认、进度、取消和错误提示 | MyGo 原型；开始前先验证 MyGo 能力 |
 | 3. 产品化 | 规划 | 多文件与并发控制、托盘和后台生命周期、网络恢复、安装包和跨平台回归 | Windows / Linux 测试版本 |

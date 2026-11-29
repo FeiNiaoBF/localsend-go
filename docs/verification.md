@@ -8,6 +8,8 @@
 
 确定性的协议解析、会话状态、校验、取消、清理、S12 逐次授权核心、S13 app 命令和 S14 CLI ask 由 Go 测试覆盖。官方 LocalSend 1.18.2 已完成双向发现、Go→官方显式 URL/alias、官方 GUI→Go 1 KiB、官方 CLI→Go 空文件/100 MiB、拒绝、取消和 HTTP 混合协议；PIN 未实现，官方错误注入矩阵、Linux/macOS 实机、跨 VLAN/VPN 仍未验证。
 
+MyGo native UI spike 已在 Windows 11 x64 实测文件选择返回和一次 Go CLI → MyGo UI 的接收确认上传；证据见 S15。它不构成正式桌面 UI 或跨平台验证。
+
 Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官方客户端兼容。
 
 ## 2. 本次执行的检查
@@ -15,10 +17,13 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 | 日期 | 检查 | 命令 | 结果 |
 | --- | --- | --- | --- |
 | 2026-11-29 | 单元与集成测试 | `go test ./... -count=1` | 167 passed，7 个包 |
-| 2026-11-21 | 静态检查 | `go vet ./...` | 无输出，退出码 0 |
-| 2026-11-21 | 本机构建 | `go build ./...` | 通过 |
-| 2026-11-21 | Linux 交叉编译 | `GOOS=linux go build ./...` | 通过 |
-| 2026-11-21 | macOS 交叉编译 | `GOOS=darwin go build ./...` | 通过 |
+| 2026-11-29 | MyGo spike 构建 | `go build -tags mygo ./cmd/desktop` | 通过 |
+| 2026-11-29 | MyGo 文件选择与接收确认 | 运行 `cmd/desktop`，由 `bin/localsend-go.exe send` 发起 offer，点击 `Accept` | 选择返回 `sample.txt`；sender `uploaded=1 failed=0`；app 记录 `File received` |
+| 2026-11-29 | MyGo Reject 与发送进度/取消 | `cmd/desktop` 接收一次 offer 并点击 `Reject`；显式 HTTP target 发送 32 GiB 文件并点击 `Cancel send` | Reject 后 sender HTTP 403 且无最终文件；上传中显示字节进度；取消后 receiver 移除 `.part`，无最终文件 |
+| 2026-11-29 | 静态检查 | `go vet ./...` | 无输出，退出码 0 |
+| 2026-11-29 | 本机构建 | `go build ./...` | 通过 |
+| 2026-11-29 | Linux 交叉编译 | `GOOS=linux go build ./...` | 通过 |
+| 2026-11-29 | macOS 交叉编译 | `GOOS=darwin go build ./...` | 通过 |
 
 测试计数只在本表维护；功能文档不再重复具体数量。测试数量变化时更新本行，不需要改其他文档。
 
@@ -27,8 +32,8 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 | 领域 | 已覆盖 | 未覆盖 |
 | --- | --- | --- |
 | 发现 | HTTP、HTTPS 和混合协议的组播公告、注册、去重、地址合并；连接数限制；指纹与证书校验；UDP 回退；官方 CLI 双向发现；公告心跳、LastSeen 过期和 Removed 事件 | Linux 实机、跨 VLAN/VPN、防火墙、网络切换、IPv6、legacy 扫描、Stale 状态 |
-| 接收 | 会话协商、拒绝、空文件、2 MiB 流式文件、SHA-256 不符、大小不符、错误 Token、错误 IP、重复上传、取消、过期、路径穿越、同名文件后缀、临时文件清理；接收事件顺序、终态、快照一致性和通道关闭；官方 GUI 1 KiB、官方 CLI 空文件和 100 MiB 文件接收、官方拒绝、官方取消、官方 CLI → Go HTTP | PIN（未实现）、部分接受、断点续传、并发多文件压力、官方错误矩阵、真实 UI 消费 |
-| 发送 | 固定 TLS 指纹、HTTP 发送、多文件、空文件、2 MiB 文件、`Content-Length`、进度/完成事件、`prepare-upload` 的 200/204/401/403/409/429/500、上传取消、422 后取消、部分 Token 拒绝、预检回退、错误指纹在 prepare 前失败、Go 对 Go HTTPS 上传；官方 CLI 显式 URL 与 alias 小文件发送 | PIN、并行上传、断点续传、总上传超时、挂死连接、大文件官方矩阵 |
+| 接收 | 会话协商、拒绝、空文件、2 MiB 流式文件、SHA-256 不符、大小不符、错误 Token、错误 IP、重复上传、取消、过期、路径穿越、同名文件后缀、临时文件清理；接收事件顺序、终态、快照一致性和通道关闭；官方 GUI 1 KiB、官方 CLI 空文件和 100 MiB 文件接收、官方拒绝、官方取消、官方 CLI → Go HTTP；MyGo native UI 单次 Accept 和 Reject 接收 | PIN（未实现）、部分接受、断点续传、并发多文件压力、官方错误矩阵、正式 UI 消费 |
+| 发送 | 固定 TLS 指纹、HTTP 发送、多文件、空文件、2 MiB 文件、`Content-Length`、进度/完成事件、`prepare-upload` 的 200/204/401/403/409/429/500、上传取消、422 后取消、部分 Token 拒绝、预检回退、错误指纹在 prepare 前失败、Go 对 Go HTTPS 上传；官方 CLI 显式 URL 与 alias 小文件发送；MyGo native UI 32 GiB 文件进度与取消（显式 HTTP target） | PIN、并行上传、断点续传、总上传超时、挂死连接、大文件官方矩阵、发现列表驱动目标和错误状态 |
 | 安全 | 自签名校验、指纹匹配与不匹配、过期证书、CA 签发证书拒绝、真实 mTLS 握手客户端证书出示 | 真实中间人、证书轮换流程、UI 信任确认 |
 | CLI | 2026-11-21 官方 GUI 发送 1 KiB、官方 CLI 发送空文件/100 MiB/拒绝/取消/HTTP 混合协议均通过；2026-11-19 默认 discover、`send` 显式 HTTPS URL 和 alias 对官方 CLI 小文件发送通过 | Linux 终端、PIN、官方错误矩阵 |
 
@@ -101,7 +106,7 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - `OfferTimeout` 默认 30 秒，测试使用短超时；发送端 `sendPrepareTimeout` 为 40 秒，transport `ResponseHeaderTimeout` 为 45 秒。
 - transfer 测试覆盖接受、拒绝、超时、发送方断开、服务关闭、重复命令、接受前无 Token/无临时文件，以及 prepare 响应头超时覆盖关系。
 
-当前 `go test ./... -count=1` 为 167 passed。官方客户端手工接受/拒绝和 UI 尚未覆盖；S13 app 命令见下一节。
+当前 `go test ./... -count=1` 为 167 passed。官方客户端手工接受/拒绝尚未覆盖；MyGo UI 见 S15。
 
 ## 8. S13 app 接收命令
 
@@ -111,7 +116,7 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - app 事件常量补齐 `ReceiveOffered`、`ReceiveRejected`。
 - rejected/cancelled 会话不保留在 `Sessions()` 中；UI 通过事件观察终态，或重新读取快照。
 
-新增 app 级真实 HTTP 测试覆盖 accept 后上传、reject、timeout、accepted/活动上传 cancel、接收禁用、legacy deny 和 app 错误类型。当前 `go test ./... -count=1` 为 167 passed；官方客户端手工接受/拒绝和 UI 仍未验证；CLI ask 端到端见 S14。
+新增 app 级真实 HTTP 测试覆盖 accept 后上传、reject、timeout、accepted/活动上传 cancel、接收禁用、legacy deny 和 app 错误类型。当前 `go test ./... -count=1` 为 167 passed；官方客户端手工接受/拒绝仍未验证；CLI ask 端到端见 S14，MyGo UI 见 S15。
 
 ## 9. S14 CLI -ask
 
@@ -120,9 +125,19 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 多个 offer 串行排队；取消、拒绝和超时由 app 事件驱动，不阻塞 CLI 事件消费。
 - 默认拒绝和 `-accept` 自动接受保持不变；CLI 仍没有 PIN、部分接受或 UI。
 
-新增 CLI ask 测试覆盖 accept、reject、EOF、flag 校验、Sessions 快照恢复和真实 app HTTP 端到端。当前 `go test ./... -count=1` 为 167 passed；官方客户端手工 ask、MyGo UI 尚未验证。
+新增 CLI ask 测试覆盖 accept、reject、EOF、flag 校验、Sessions 快照恢复和真实 app HTTP 端到端。当前 `go test ./... -count=1` 为 167 passed；官方客户端手工 ask 尚未验证；MyGo UI 见 S15。
 
-## 10. 记录规则
+## 10. S15 MyGo native UI 能力
+
+- 构建：`go build -tags mygo ./cmd/desktop` 在 Windows 11 x64 通过。
+- 文件选择：点击 `Pick files…` 打开原生对话框，选择 `sample.txt` 后返回路径；窗口状态变为 `picked 1 file(s)`，`Selected files` 显示 `sample.txt`。
+- 接收确认：Go CLI sender 通过 `send -to https://127.0.0.1:<port> -fingerprint <sha256>` 发起 `prepare-upload`；spike 显示发送方和文件，点击 `Accept` 后 app 日志记录 `Transfer accepted` 与 `File received`，sender 汇总 `uploaded=1 failed=0`，接收文件 20 bytes。
+- spike 使用 `app.NewUI` 的 `ReceiveApprovalAsk` 和默认 30 秒 offer 超时；本次接受发生在 offer 后约 7 秒。
+- Reject：Go CLI sender 发起 offer，点击 `Reject` 后窗口显示 `receive rejected: rejected by receiver`；sender 收到 HTTP 403，接收目录没有最终文件。
+- 发送进度/取消：选择 32 GiB 文件，通过 `SPIKE_TARGET=http://127.0.0.1:53318` 指向 HTTP `discover -accept` receiver；窗口显示 `sending large32.bin (10283155456/34359738368 bytes)` 和进度条，点击 `Cancel send` 后显示 `send cancelled`，receiver 移除 `.part` 且没有最终文件。
+- 发送验证使用显式 target，设备发现列表没有作为目标选择路径；未覆盖发送失败/重试、发现列表驱动发送、系统托盘、Linux/macOS 实机、webview，以及官方客户端作为该 UI 的发送方。该检查只证明能力 spike，不证明正式桌面 MVP。
+
+## 11. 记录规则
 
 - 每次执行检查后更新日期、命令、环境和结果；无法执行的项目保持明确标注。
 - 不在 README 或功能文档里另写一份测试计数或命令结果；这些文档链接到本页。

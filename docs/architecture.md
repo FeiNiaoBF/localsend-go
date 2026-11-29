@@ -22,7 +22,7 @@ flowchart LR
   XFER --> PROTO
   DISC --> SEC
   XFER --> SEC
-  UI["MyGo UI（spike/计划）"] -. 命令与事件 .-> APP
+  UI[cmd/desktop（mygo spike）] -. 命令与事件 .-> APP
 ```
 
 | 包 | 职责 | 不负责 |
@@ -36,6 +36,12 @@ flowchart LR
 | `internal/protocol/v2` | v2.2 wire 类型、JSON 解码和字段约束 | 网络、文件系统、UI |
 
 依赖方向是单向的：`CLI → app → 功能包 → protocol/security`。`protocol/v2` 和 `security` 只依赖标准库，不反向导入功能包。
+
+当前架构图（HTML）：
+
+- [当前组件架构](architecture-current.html)：CLI、cmd/desktop、app、功能包和共享叶子。
+- [接收授权时序](sequence-receive-approval.html)：prepare → offered → accept/reject → Token → upload。
+- [包依赖图](dependency-graph.html)：编译期 import、fan-in、没有循环。
 
 外部依赖只有两个，都用于发现层的网络控制：`golang.org/x/net/ipv4` 设置 `IP_MULTICAST_IF` 并按网卡加入组播（标准库没有直接暴露这些操作）；`golang.org/x/sys/unix` 只在 Linux 上设置 `SO_REUSEPORT`。两者均为 BSD 许可。
 

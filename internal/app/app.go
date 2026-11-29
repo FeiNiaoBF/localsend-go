@@ -61,6 +61,8 @@ type Config struct {
 // Event and Device aliases keep consumers out of discovery for the read model.
 type (
 	ReceiveApproval = transfer.ApprovalMode
+	DeviceType      = v2.DeviceType
+	Protocol        = v2.Protocol
 
 	Event          = discovery.Event
 	Device         = discovery.Device
@@ -101,6 +103,10 @@ const (
 	ReceiveApprovalDeny = transfer.ApprovalDeny
 	ReceiveApprovalAuto = transfer.ApprovalAuto
 	ReceiveApprovalAsk  = transfer.ApprovalAsk
+
+	DeviceTypeDesktop = v2.DeviceDesktop
+	ProtocolHTTP      = v2.ProtocolHTTP
+	ProtocolHTTPS     = v2.ProtocolHTTPS
 )
 
 // disabledReceiveEvents is closed so a select never blocks when receiving is off.

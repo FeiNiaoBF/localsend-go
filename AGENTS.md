@@ -69,7 +69,7 @@ go run ./cmd/cli send -h
 - `internal/app` is the composition root. It owns the HTTP listener, discovery service, receive service, identity, routes, and shutdown order.
 - Dependency direction is one-way: `cmd/cli → internal/app → discovery/transfer/httpserver → protocol/security`. `internal/protocol/v2` and `internal/security` must not import feature packages or UI code.
 - `internal/discovery` owns multicast, registration, and the device store. `internal/transfer` owns receive sessions and the send path. `internal/httpserver` owns listening, TLS wrapping, and connection limits.
-- The future UI must call application-level commands and subscribe to state/events through `internal/app`; it must not import protocol or transfer internals.
+- The desktop UI must use `app.NewUI` plus application-level commands/events/snapshots from `internal/app`; it must not import discovery, transfer, httpserver, security, or protocol internals. A test enforces this for `cmd/desktop-spike`.
 - Prefer the standard library. The production CLI dependencies are `golang.org/x/net/ipv4` for multicast interface control and `golang.org/x/sys/unix` for Linux `SO_REUSEPORT`. MyGo v0.7.4 is a spike-only dependency behind the `mygo` build tag; do not import it into production packages until the desktop capability check is accepted.
 - Add structure when a delivered feature needs it. Avoid speculative abstractions, service decomposition, dependency injection frameworks, and event buses.
 

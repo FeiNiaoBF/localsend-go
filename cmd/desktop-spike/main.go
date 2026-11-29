@@ -10,7 +10,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
@@ -19,7 +18,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"localsend-go/internal/app"
-	v2 "localsend-go/internal/protocol/v2"
 )
 
 type spike struct {
@@ -62,18 +60,11 @@ func (s *spike) start() error {
 	}
 	s.cancel = func() {}
 	s.status = "starting app..."
-	application, err := app.New(app.Config{
+	application, err := app.NewUI(app.UIConfig{
 		Alias:           "MyGoSpike",
-		DeviceType:      v2.DeviceHeadless,
-		Protocol:        v2.ProtocolHTTP,
-		Port:            0,
-		MulticastGroup:  netip.MustParseAddr("224.0.0.167"),
-		MulticastPort:   v2.DefaultPort,
-		IdentityDir:     filepath.Join(dir, "identity"),
 		ReceiveDir:      filepath.Join(dir, "recv"),
 		ReceiveApproval: app.ReceiveApprovalAsk,
 		OfferTimeout:    30 * time.Second,
-		Logger:          slog.Default(),
 	})
 	if err != nil {
 		return fmt.Errorf("app: %w", err)

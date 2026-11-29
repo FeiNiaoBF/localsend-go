@@ -15,7 +15,7 @@ func TestDesktopSpikeImportsOnlyApp(t *testing.T) {
 		t.Fatal("runtime.Caller failed")
 	}
 	root := filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
-	cmd := exec.Command("go", "list", "-json", "-tags", "mygo", "./cmd/desktop-spike")
+	cmd := exec.Command("go", "list", "-json", "-tags", "mygo", "./cmd/desktop")
 	cmd.Dir = root
 	output, err := cmd.Output()
 	if err != nil {

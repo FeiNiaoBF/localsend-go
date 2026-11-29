@@ -3,7 +3,7 @@
 // MyGo capability spike: native window, app event subscription, file picker,
 // receive offer confirmation, and state invalidation. Run with:
 //
-//	go run -tags mygo ./cmd/desktop-spike
+//	go run -tags mygo ./cmd/desktop
 package main
 
 import (

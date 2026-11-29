@@ -2,7 +2,7 @@
 
 **日期：** 2026-11-29  
 **环境：** Windows 11 x64，Go 1.27.3，MyGo v0.7.4  
-**入口：** `cmd/desktop-spike`（`//go:build mygo`，不进入普通 CLI 构建）；spike 通过 `app.NewUI` 启动，只导入 `internal/app`。
+**入口：** `cmd/desktop`（`//go:build mygo`，不进入普通 CLI 构建）；spike 通过 `app.NewUI` 启动，只导入 `internal/app`。
 
 ## 结论
 
@@ -11,7 +11,7 @@ MyGo **native UI** 可以打开窗口、绘制 Go 定义的控件，并打开系
 ## 运行
 
 ```powershell
-go run -tags mygo ./cmd/desktop-spike
+go run -tags mygo ./cmd/desktop
 ```
 
 普通 `go test ./...`、`go build ./...` 不包含该 spike；MyGo 依赖目前只在 `mygo` build tag 下使用。
@@ -42,7 +42,7 @@ go run -tags mygo ./cmd/desktop-spike
 - `ui.View` 在主线程构建，后台事件更新状态后必须调用 `Window.Invalidate()`。
 - `mygo.Dialog.Open` 是阻塞调用，按钮回调必须放到 goroutine，不能阻塞 UI 主线程。
 - `internal/app` 可以通过 `app.NewUI` 在 MyGo 进程内启动；窗口退出时要 cancel app context。
-- `cmd/desktop-spike` 使用 build tag，避免把 MyGo/GPU/平台依赖带入普通 CLI 测试构建；依赖门禁测试要求它只导入 `internal/app`。
+- `cmd/desktop` 使用 build tag，避免把 MyGo/GPU/平台依赖带入普通 CLI 测试构建；依赖门禁测试要求它只导入 `internal/app`。
 - 当前 spike 只验证窗口、app 启动和文件对话框打开；不能据此宣称完整桌面 MVP。
 
 ## 下一步

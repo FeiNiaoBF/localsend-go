@@ -1,6 +1,6 @@
 # 架构说明
 
-**范围：** 当前 Go CLI 实现；MyGo 桌面 UI 仍在计划中。  
+**范围：** 当前 Go CLI 实现与 build-tagged MyGo native UI spike；正式桌面 UI 仍在计划中。  
 **读者：** 需要修改核心、接入 UI 或判断模块边界的人。
 
 ## 1. 结论
@@ -22,7 +22,7 @@ flowchart LR
   XFER --> PROTO
   DISC --> SEC
   XFER --> SEC
-  UI["MyGo UI（计划）"] -. 命令与事件 .-> APP
+  UI["MyGo UI（spike/计划）"] -. 命令与事件 .-> APP
 ```
 
 | 包 | 职责 | 不负责 |
@@ -64,7 +64,7 @@ flowchart LR
 - **设备状态**由 `discovery.Store` 持有：以 fingerprint 为键，合并多地址，`confirmed` 表示至少一次 HTTP(S) 注册成功。设备只在进程生命周期内保留，并由 `DeviceTTL` 过期移除。
 - **接收会话**由 `transfer.Service` 持有：会话 ID、发送方键、每文件 Token、临时文件路径、offer 决策和完成状态。失败、取消、拒绝、超时、过期和进程退出都会走向清理。接收事件通过 `transfer.ReceiveEvents()` 提供，完整状态通过 `transfer.Sessions()` 提供；app 暴露 `AcceptTransfer`、`RejectTransfer`、`CancelReceive` 和这两个读模型，不另存一份接收状态。
 - **发送状态**由 `transfer.Sender` 在单次 `Send` 调用内维护，并通过 `SendEvent` 同步回调；返回的 `SendResult` 记录每个文件的结果。
-- **app** 只持有组合关系和生命周期，不额外维护一份业务状态。桌面 UI 使用 `app.NewUI` 的窄配置入口，只通过 app 的命令、事件和快照工作；`cmd/desktop-spike` 的依赖门禁测试确保它不直接导入 discovery、transfer、security 或 protocol。
+- **app** 只持有组合关系和生命周期，不额外维护一份业务状态。桌面 UI 使用 `app.NewUI` 的窄配置入口，只通过 app 的命令、事件和快照工作；`cmd/desktop` 的依赖门禁测试确保它不直接导入 discovery、transfer、security 或 protocol。
 - **CLI** 负责把事件格式化为文本或 JSON；它不参与协议判定。
 
 失败、取消和拒绝授权是终态；迟到的进度或完成事件不能把终态改回进行中。状态转换由核心负责；UI 接入时应发送命令并观察事件，不应直接修改会话或设备表。
@@ -81,7 +81,7 @@ flowchart LR
 
 ## 6. 当前边界
 
-- 没有桌面 UI；`cmd/desktop`、`ui/mygo/` 仍是计划。
+- 没有正式桌面 UI；`cmd/desktop` 目前是 `mygo` build tag 下的能力 spike，`ui/mygo/` 仍是计划。
 - 没有持久化设备表、历史记录或收藏设备。
 - 没有 PIN、部分接受、断点续传、并行发送；接收 offer 事件已由 CLI 消费，进度事件仍未被 CLI 消费，UI 尚未实现。
 - 没有网络变化监听；切换 Wi-Fi、VPN 或休眠恢复后需要重启进程。

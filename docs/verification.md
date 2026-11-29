@@ -156,7 +156,7 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 新增 `.github/workflows/ci.yml`：gofmt、vet、`go test -race ./...`、标准构建、Linux/macOS 交叉编译、MyGo 桌面构建和桌面配置测试。
 - MyGo 使用远程模块 `github.com/egoist/mygo v0.7.4`，`go.mod` 没有本地 `replace`；CI 不需要额外私有依赖。
 - 本地已验证 `gofmt -l .`、`go vet ./...`、`go test ./... -count=1`（167 passed）、桌面配置测试（6 passed）、`go build -tags mygo ./cmd/desktop` 以及 Linux MyGo 交叉构建。Windows 本机 CGO 不可用，未在本机执行 `-race`；CI 的 Ubuntu 步骤显式设置 `CGO_ENABLED=1`。
-- 未在 GitHub Actions 实际运行；本记录不把工作流文件存在等同于 CI 已通过。
+- 2026-11-29 首次 GitHub Actions 运行：commit `01d5a78`，[run 46276110663](https://github.com/FeiNiaoBF/localsend-go/actions/runs/46276110663) 用时 1m33s，Format、Vet、Race Test、Build、Linux/macOS 交叉编译、MyGo 桌面构建和配置测试全部通过。仅有 `actions/checkout@v4` / `actions/setup-go@v5` 的 Node.js 20 弃用警告，不是失败。
 
 ## 13. 记录规则
 

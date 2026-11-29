@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Format, vet, test, and build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check formatting
+        shell: bash
+        run: |
+          files="$(gofmt -l .)"
+          if [ -n "$files" ]; then
+            printf 'Files need gofmt:\n%s\n' "$files"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test with race detector
+        env:
+          CGO_ENABLED: "1"
+        run: go test -race ./... -count=1
+
+      - name: Build
+        run: go build ./...
+
+      - name: Cross-compile Linux/amd64
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: go build ./...
+
+      - name: Cross-compile Darwin/arm64
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+          CGO_ENABLED: "0"
+        run: go build ./...
+
+      # github.com/egoist/mygo is a normal remote module (v0.7.4); there is no
+      # local replace or private module in go.mod. MyGo's native UI is pure Go,
+      # so this build is valid on the Ubuntu runner.
+      - name: Build MyGo desktop homepage
+        run: go build -tags mygo ./cmd/desktop
+
+      # cmd/desktop uses the mygo build tag, so the config tests are outside
+      # plain `go test ./...`; run that package explicitly after the build.
+      - name: Test desktop configuration
+        run: go test -tags mygo ./cmd/desktop -count=1

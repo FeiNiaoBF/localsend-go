@@ -1,6 +1,6 @@
 # 验证记录
 
-**最近更新：** 2026-11-22
+**最近更新：** 2026-11-29
 **实测环境：** Windows 11 x64，Go 1.27.3  
 **交叉编译环境：** 同一主机，仅编译，未运行
 
@@ -8,7 +8,7 @@
 
 确定性的协议解析、会话状态、校验、取消、清理、S12 逐次授权核心、S13 app 命令和 S14 CLI ask 由 Go 测试覆盖。官方 LocalSend 1.18.2 已完成双向发现、Go→官方显式 URL/alias、官方 GUI→Go 1 KiB、官方 CLI→Go 空文件/100 MiB、拒绝、取消和 HTTP 混合协议；PIN 未实现，官方错误注入矩阵、Linux/macOS 实机、跨 VLAN/VPN 仍未验证。
 
-MyGo native UI spike 已在 Windows 11 x64 实测文件选择返回和一次 Go CLI → MyGo UI 的接收确认上传；证据见 S15。它不构成正式桌面 UI 或跨平台验证。
+MyGo native UI spike 已在 Windows 11 x64 实测文件选择返回、接收确认和发送进度/取消；`cmd/desktop` 已在此基础上重构为桌面 MVP 首页，证据见 S15 与 S16。它仍不是跨平台或产品化桌面客户端。
 
 Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官方客户端兼容。
 
@@ -17,9 +17,12 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 | 日期 | 检查 | 命令 | 结果 |
 | --- | --- | --- | --- |
 | 2026-11-29 | 单元与集成测试 | `go test ./... -count=1` | 167 passed，7 个包 |
-| 2026-11-29 | MyGo spike 构建 | `go build -tags mygo ./cmd/desktop` | 通过 |
-| 2026-11-29 | MyGo 文件选择与接收确认 | 运行 `cmd/desktop`，由 `bin/localsend-go.exe send` 发起 offer，点击 `Accept` | 选择返回 `sample.txt`；sender `uploaded=1 failed=0`；app 记录 `File received` |
-| 2026-11-29 | MyGo Reject 与发送进度/取消 | `cmd/desktop` 接收一次 offer 并点击 `Reject`；显式 HTTP target 发送 32 GiB 文件并点击 `Cancel send` | Reject 后 sender HTTP 403 且无最终文件；上传中显示字节进度；取消后 receiver 移除 `.part`，无最终文件 |
+| 2026-11-29 | 桌面端格式检查 | `gofmt -l ./cmd/desktop` | 无输出 |
+| 2026-11-29 | MyGo 桌面首页构建 | `go build -tags mygo ./cmd/desktop` | 通过 |
+| 2026-11-29 | MyGo 文件选择与接收确认 | 运行 `cmd/desktop`，由 `bin/localsend-go.exe send` 发起 offer，点击 `接收` | 选择返回 `sample.txt`；sender `uploaded=1 failed=0`；接收文件写入默认下载目录 |
+| 2026-11-29 | MyGo 设备卡片发送与取消 | `cmd/desktop` 从设备卡片向本机 HTTP receiver 发送文件；接收模态框点击 `拒绝`；大文件传输中点击 `取消` | 18 B 文件接收成功；Reject 返回 HTTP 403 且无文件；进度显示百分比和速率；取消后无最终文件 |
+| 2026-11-29 | 桌面设置持久化 | 打开设置并点击 `保存` | 用户配置目录写入 `desktop.json`，包含别名、接收目录和 `ask` 策略 |
+| 2026-11-29 | 桌面配置测试 | `go test -tags mygo ./cmd/desktop -count=1` | 6 passed |
 | 2026-11-29 | 静态检查 | `go vet ./...` | 无输出，退出码 0 |
 | 2026-11-29 | 本机构建 | `go build ./...` | 通过 |
 | 2026-11-29 | Linux 交叉编译 | `GOOS=linux go build ./...` | 通过 |
@@ -33,9 +36,10 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 | --- | --- | --- |
 | 发现 | HTTP、HTTPS 和混合协议的组播公告、注册、去重、地址合并；连接数限制；指纹与证书校验；UDP 回退；官方 CLI 双向发现；公告心跳、LastSeen 过期和 Removed 事件 | Linux 实机、跨 VLAN/VPN、防火墙、网络切换、IPv6、legacy 扫描、Stale 状态 |
 | 接收 | 会话协商、拒绝、空文件、2 MiB 流式文件、SHA-256 不符、大小不符、错误 Token、错误 IP、重复上传、取消、过期、路径穿越、同名文件后缀、临时文件清理；接收事件顺序、终态、快照一致性和通道关闭；官方 GUI 1 KiB、官方 CLI 空文件和 100 MiB 文件接收、官方拒绝、官方取消、官方 CLI → Go HTTP；MyGo native UI 单次 Accept 和 Reject 接收 | PIN（未实现）、部分接受、断点续传、并发多文件压力、官方错误矩阵、正式 UI 消费 |
-| 发送 | 固定 TLS 指纹、HTTP 发送、多文件、空文件、2 MiB 文件、`Content-Length`、进度/完成事件、`prepare-upload` 的 200/204/401/403/409/429/500、上传取消、422 后取消、部分 Token 拒绝、预检回退、错误指纹在 prepare 前失败、Go 对 Go HTTPS 上传；官方 CLI 显式 URL 与 alias 小文件发送；MyGo native UI 32 GiB 文件进度与取消（显式 HTTP target） | PIN、并行上传、断点续传、总上传超时、挂死连接、大文件官方矩阵、发现列表驱动目标和错误状态 |
+| 发送 | 固定 TLS 指纹、HTTP 发送、多文件、空文件、2 MiB 文件、`Content-Length`、进度/完成事件、`prepare-upload` 的 200/204/401/403/409/429/500、上传取消、422 后取消、部分 Token 拒绝、预检回退、错误指纹在 prepare 前失败、Go 对 Go HTTPS 上传；官方 CLI 显式 URL 与 alias 小文件发送；桌面首页从设备卡片发起 HTTP 发送并显示进度/速率/取消 | PIN、并行上传、断点续传、总上传超时、挂死连接、大文件官方矩阵、桌面端完整错误矩阵 |
 | 安全 | 自签名校验、指纹匹配与不匹配、过期证书、CA 签发证书拒绝、真实 mTLS 握手客户端证书出示 | 真实中间人、证书轮换流程、UI 信任确认 |
 | CLI | 2026-11-21 官方 GUI 发送 1 KiB、官方 CLI 发送空文件/100 MiB/拒绝/取消/HTTP 混合协议均通过；2026-11-19 默认 discover、`send` 显式 HTTPS URL 和 alias 对官方 CLI 小文件发送通过 | Linux 终端、PIN、官方错误矩阵 |
+| 桌面 | Windows MyGo native 首页：文件选择、设备卡片发送、进度/速率、取消、接收 Accept/Reject、设置持久化 | 托盘、安装包、Linux/macOS 实机、正式产品化 |
 
 ## 4. 官方互通 S6 结果与结项
 
@@ -137,7 +141,24 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 发送进度/取消：选择 32 GiB 文件，通过 `SPIKE_TARGET=http://127.0.0.1:53318` 指向 HTTP `discover -accept` receiver；窗口显示 `sending large32.bin (10283155456/34359738368 bytes)` 和进度条，点击 `Cancel send` 后显示 `send cancelled`，receiver 移除 `.part` 且没有最终文件。
 - 发送验证使用显式 target，设备发现列表没有作为目标选择路径；未覆盖发送失败/重试、发现列表驱动发送、系统托盘、Linux/macOS 实机、webview，以及官方客户端作为该 UI 的发送方。该检查只证明能力 spike，不证明正式桌面 MVP。
 
-## 11. 记录规则
+## 11. S16 MyGo native 桌面 MVP 首页
+
+- `cmd/desktop` 已从 spike 重构为双栏首页，依赖门禁仍只允许导入 `internal/app`。
+- 文件选择：通过原生对话框选择 `desktop-send.txt`，左侧显示文件名与大小，可移除、清空和追加。
+- 设备发送：本机 HTTP receiver 以独立身份被发现后，点击设备卡片执行 `ResolveTarget` 和 `Send`，18 B 文件接收成功。
+- 发送进度：16 GiB 传输中卡片显示百分比约 99%、速率约 487.1 MiB/s；取消状态显示 `发送已取消`，receiver 无最终文件。
+- 接收确认：CLI sender 发起 offer，模态框显示发送方、文件数和总大小；`拒绝` 返回 HTTP 403 且无文件，`接收` 成功写入默认下载目录。
+- 设置：模态框显示别名、接收目录和接收批准策略；保存后写入用户配置目录的 `localsend-go/desktop.json`，界面提示重启生效。
+- 未覆盖：设置重启后的实际应用、托盘、安装包、Linux/macOS 实机和官方客户端作为桌面发送方。
+
+## 12. S17 CI 与收尾
+
+- 新增 `.github/workflows/ci.yml`：gofmt、vet、`go test -race ./...`、标准构建、Linux/macOS 交叉编译、MyGo 桌面构建和桌面配置测试。
+- MyGo 使用远程模块 `github.com/egoist/mygo v0.7.4`，`go.mod` 没有本地 `replace`；CI 不需要额外私有依赖。
+- 本地已验证 `gofmt -l .`、`go vet ./...`、`go test ./... -count=1`（167 passed）、桌面配置测试（6 passed）、`go build -tags mygo ./cmd/desktop` 以及 Linux MyGo 交叉构建。Windows 本机 CGO 不可用，未在本机执行 `-race`；CI 的 Ubuntu 步骤显式设置 `CGO_ENABLED=1`。
+- 未在 GitHub Actions 实际运行；本记录不把工作流文件存在等同于 CI 已通过。
+
+## 13. 记录规则
 
 - 每次执行检查后更新日期、命令、环境和结果；无法执行的项目保持明确标注。
 - 不在 README 或功能文档里另写一份测试计数或命令结果；这些文档链接到本页。

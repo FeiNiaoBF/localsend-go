@@ -3,6 +3,7 @@
 **日期：** 2026-11-29  
 **环境：** Windows 11 x64，Go 1.27.3，MyGo v0.7.4  
 **入口：** `cmd/desktop`（`//go:build mygo`，不进入普通 CLI 构建）；spike 通过 `app.NewUI` 启动，只导入 `internal/app`。
+**后续状态：** 本页保留能力验证记录；`cmd/desktop` 已在该验证基础上重构为 MyGo native 桌面 MVP 首页。
 
 ## 结论
 
@@ -34,8 +35,8 @@ go run -tags mygo ./cmd/desktop
 
 ## 未验证
 
-- 发现列表驱动发送；本次通过 `SPIKE_TARGET` 注入显式 HTTP target，设备列表未用于选择目标。
-- 发送失败、重试和错误提示；本次验证了正常上传、进度和取消。
+- 本 spike 未验证发现列表驱动发送；桌面 MVP 已在 S16 通过设备卡片补测。
+- 本 spike 只验证正常上传、进度和取消；发送失败/重试的完整 UI 矩阵仍未覆盖。
 - 系统托盘、通知、全局快捷键。
 - Linux/macOS native UI 实机。
 - MyGo webview 模式；本次只验证 native UI。

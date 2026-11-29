@@ -1,21 +1,21 @@
 # LocalSend Go
 
-用 Go 独立实现兼容 LocalSend 的局域网文件传输客户端。当前是阶段 1 协议 MVP 的可运行源码版本，提供设备发现、文件接收和文件发送 CLI；桌面 UI 尚未实现。LocalSend 名称仅用于说明兼容目标；本项目与 LocalSend 官方项目无隶属或背书关系。
+用 Go 独立实现兼容 LocalSend 的局域网文件传输客户端。当前是阶段 1 协议 MVP 的可运行源码版本，并提供 Windows 上的 MyGo native 桌面首页 MVP；提供设备发现、文件接收和文件发送 CLI。LocalSend 名称仅用于说明兼容目标；本项目与 LocalSend 官方项目无隶属或背书关系。
 
 ## 项目阶段
 
-当前阶段是**阶段 1：协议 MVP 的可运行源码版本**，不是面向普通用户的发布版。
+当前阶段是**阶段 1：协议 MVP 的可运行源码版本**，并包含**阶段 2：MyGo native 桌面首页 MVP**；不是面向普通用户的发布版。
 
 - 目标读者：需要阅读或修改源码的开发者，以及愿意从源码构建、自行评估使用风险的早期试用者。
-- 不提供安装包、自动更新、系统托盘、桌面 UI 或发布支持承诺。
-- 命令行参数、内部结构和文档仍可能变化。
+- 不提供安装包、自动更新、系统托盘或发布支持承诺；桌面首页从源码构建。
+- 命令行参数、内部结构、桌面配置和文档仍可能变化。
 - 官方 LocalSend 1.18.2 的核心双向互通已实际验证；PIN、官方错误注入、Linux/macOS 实机、跨 VLAN/VPN 未覆盖。结果见[验证记录](docs/verification.md)和[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
 
 ## 适用边界
 
 - 同一可互通局域网内的文件传输；不提供互联网中继、跨 VLAN 保证或断点续传。
 - 发现只使用 IPv4 组播；不执行 legacy 子网扫描，也不加入 IPv6 组播。
-- 接收默认关闭；CLI 支持默认拒绝、`-accept` 自动接受和 `-ask` 逐次确认；没有 PIN 或部分接受。UI 尚未接入。
+- CLI 接收默认关闭；CLI 支持默认拒绝、`-accept` 自动接受和 `-ask` 逐次确认。桌面首页默认每次询问并显示接收确认模态框；没有 PIN 或部分接受。
 - 当前只在 Windows 11 x64 实机验证；Linux 和 macOS 只做过交叉编译。
 
 ## 当前状态
@@ -26,14 +26,22 @@
 | 文件接收 | 已实现 | `prepare-upload` / `upload` / `cancel`；流式写入临时文件，校验后发布 |
 | 文件发送 | 已实现 | alias、fingerprint 或显式 URL；HTTPS 固定证书指纹；顺序上传 |
 | 设备生命周期 | 已实现 | 默认每 30 秒公告；`LastSeen` 超过 2 分钟后移除并发出 `removed` 事件 |
-| 桌面 UI | 未实现 | 规划见[路线图](docs/roadmap.md) |
+| 桌面 UI | MVP（源码） | MyGo native 首页：文件选择、设备列表、发送进度/取消、接收确认和基础设置；Windows 实机验证，产品化未完成 |
 | 官方客户端互通 | 核心已验证 | LocalSend 1.18.2 的双向发现、双向文件、空/100 MiB、拒绝和取消已实测；PIN、错误注入和平台矩阵未覆盖 |
 
-尚未实现：PIN 授权、部分接受、并行发送、断点续传、IPv6 组播、legacy 子网扫描、Stale 离线状态、网络变化后的自动恢复。CLI 已提供 `-ask`；MyGo native UI 能力 spike 已存在，但正式 UI 尚未实现。完整官方矩阵的暂缓项见[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
+尚未实现：PIN 授权、部分接受、并行发送、断点续传、IPv6 组播、legacy 子网扫描、Stale 离线状态、网络变化后的自动恢复。桌面首页是 Windows 上的 MVP，系统托盘、安装包、跨平台实机和 PIN 仍未覆盖。完整官方矩阵的暂缓项见[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
 
 ## 快速开始（从源码运行）
 
 需要 Go 1.27.3（`go.mod` 的要求）。以下命令在仓库根目录执行；当前没有安装包。
+
+### 桌面首页
+
+```powershell
+go run -tags mygo ./cmd/desktop
+```
+
+默认接收目录为 `~/Downloads/localsend-go`，默认接收策略为每次询问；设置写入用户配置目录的 `localsend-go/desktop.json`，重启后生效。构建产物和本地 CLI 可执行文件放在被忽略的 `bin/` 中。
 
 ### 发现设备
 
@@ -106,13 +114,14 @@ HTTPS 使用自签名证书。发现阶段接受当前有效、自签名的对�
 | 知道跑过什么、什么还没验证 | [验证记录](docs/verification.md) |
 | 看后续阶段和桌面计划 | [路线图](docs/roadmap.md) |
 | 看 MyGo 能力验证结果 | [MyGo spike](docs/mygo-spike.md) |
+| 查看早期桌面首页视觉/设计参考 | [design/home.html](design/home.html) |
 | 理解决策背景和取舍 | [决策记录](docs/decisions/README.md) |
 | 了解协议适配、许可与主要风险 | [2026-11-11 前期检查](docs/archive/2026-11-11-initial-assessment.md) |
 | 对照官方协议 | [LocalSend Protocol](https://github.com/localsend/protocol) |
 
 ## 后续阶段
 
-阶段 2 桌面 MVP 和阶段 3 产品化仍是规划，不是当前交付，也没有时间承诺。阶段 1 的核心交付已完成，但 PIN、官方错误注入和平台矩阵仍是明确缺口；见[路线图](docs/roadmap.md)。
+阶段 2 的 MyGo native 桌面首页 MVP 已进入源码；阶段 3 产品化仍是规划，不是发布承诺。阶段 1 的核心交付已完成，但 PIN、官方错误注入和平台矩阵仍是明确缺口；见[路线图](docs/roadmap.md)。
 
 ## 开发与验证
 

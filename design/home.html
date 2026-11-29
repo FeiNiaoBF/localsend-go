@@ -1,0 +1,2734 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LocalSend Go，首页设计与开发交接</title>
+  <style>
+    /* 交付外壳：中性围边 + 画布 + 编号说明栏 + 开发交接。外壳只负责阅读排版。 */
+    :root {
+      --fg-stage: oklch(96.2% 0.003 250);
+      --fg-surface: oklch(100% 0 0);
+      --fg-ink: oklch(21% 0.008 255);
+      --fg-muted: oklch(46% 0.010 255);
+      --fg-rule: oklch(89.5% 0.004 255);
+      --fg-rule-soft: oklch(94.5% 0.003 255);
+      --fg-rule-strong: oklch(78% 0.006 255);
+      --fg-accent: oklch(46% 0.12 252);
+
+      --fg-text-title: 1.25rem;
+      --fg-text-heading: 1rem;
+      --fg-text-body: .9375rem;
+      --fg-text-meta: .8125rem;
+      --fg-text-num: .6875rem;
+
+      --fg-font: system-ui, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      --fg-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+
+      --fg-notes-width: 21rem;
+      --fg-inset: 1.25rem;
+      --fg-header-height: 3.25rem;
+      --fg-gutter: 1.0625rem;
+      --fg-gap: .4375rem;
+    }
+
+    body { margin: 0; background: var(--fg-stage); }
+
+    .template-header, .template-header *,
+    .template-canvas, .template-ui-slot,
+    .template-notes, .template-notes *,
+    .template-handoff, .template-handoff * { box-sizing: border-box; }
+
+    .template-header, .template-notes, .template-handoff {
+      font-family: var(--fg-font);
+      color: var(--fg-ink);
+      font-synthesis: none;
+      line-height: 1.5;
+    }
+
+    .template-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      align-content: center;
+      gap: .125rem .25rem;
+      min-height: var(--fg-header-height);
+      padding: .5rem var(--fg-inset);
+      background: var(--fg-surface);
+      border-bottom: 1px solid var(--fg-rule);
+    }
+    .template-header p,
+    .template-header h1 { margin: 0; }
+    .template-header-name {
+      min-width: 0;
+      font-size: var(--fg-text-body);
+      font-weight: 600;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+    .template-header-kind {
+      font-size: var(--fg-text-meta);
+      font-weight: 400;
+      line-height: 1.4;
+      color: var(--fg-muted);
+    }
+
+    .template-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) var(--fg-notes-width);
+      background: var(--fg-surface);
+    }
+
+    .template-canvas {
+      min-width: 0;
+      padding: var(--fg-inset);
+      background: var(--fg-stage);
+    }
+
+    .template-ui-slot {
+      container-name: canvas;
+      container-type: inline-size;
+      min-height: max(24rem, calc(100svh - var(--fg-header-height) - 2 * var(--fg-inset)));
+      background: var(--fg-surface);
+      border: 1px solid var(--fg-rule);
+      overflow: hidden;
+    }
+
+    .template-sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      padding: 0;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .template-notes {
+      align-self: stretch;
+      min-width: 0;
+      padding: 1.5rem 1.25rem 2rem;
+      border-left: 1px solid var(--fg-rule);
+      background: var(--fg-surface);
+    }
+    .template-notes-head { padding-bottom: 1rem; }
+    .template-notes-head h2 {
+      margin: 0;
+      font-size: var(--fg-text-title);
+      font-weight: 620;
+      line-height: 1.35;
+      text-wrap: balance;
+    }
+    .template-notes-sub {
+      margin: .375rem 0 0;
+      font-size: var(--fg-text-meta);
+      line-height: 1.65;
+      color: var(--fg-muted);
+      text-wrap: pretty;
+    }
+
+    .template-notes-list { counter-reset: template-note; }
+
+    .template-note {
+      display: grid;
+      grid-template-columns: var(--fg-gutter) minmax(0, 1fr);
+      column-gap: var(--fg-gap);
+      row-gap: .5rem;
+      align-items: baseline;
+      padding-block: 1rem;
+      border-top: 1px solid var(--fg-rule-soft);
+      counter-increment: template-note;
+    }
+    .template-note > * { grid-column: 2; margin: 0; }
+    .template-note::before {
+      content: counter(template-note, decimal-leading-zero);
+      grid-area: 1 / 1 / 2 / 2;
+      font-family: var(--fg-mono);
+      font-size: var(--fg-text-num);
+      line-height: 1.6;
+      font-variant-numeric: tabular-nums;
+      color: var(--fg-muted);
+    }
+    .template-note h3 {
+      font-size: var(--fg-text-heading);
+      font-weight: 600;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+      text-wrap: balance;
+    }
+    .template-note p {
+      font-size: var(--fg-text-body);
+      line-height: 1.78;
+      color: var(--fg-muted);
+      text-wrap: pretty;
+    }
+    .template-note p.template-note-layout {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: .25rem .5rem;
+      font-size: var(--fg-text-meta);
+      line-height: 1.6;
+    }
+    .template-note-layout > span:first-child {
+      font-weight: 600;
+      color: var(--fg-ink);
+    }
+    .template-layout-overview {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: var(--fg-text-meta);
+      line-height: 1.5;
+    }
+    .template-layout-overview th,
+    .template-layout-overview td {
+      padding: .4375rem 0;
+      border-bottom: 1px solid var(--fg-rule-soft);
+      text-align: start;
+      vertical-align: top;
+    }
+    .template-layout-overview thead th {
+      padding-top: 0;
+      font-size: var(--fg-text-num);
+      font-weight: 500;
+      color: var(--fg-muted);
+      border-bottom: 1px solid var(--fg-rule-strong);
+    }
+    .template-layout-overview tbody th {
+      width: 40%;
+      padding-right: .75rem;
+      font-weight: 600;
+      color: var(--fg-ink);
+      overflow-wrap: anywhere;
+    }
+    .template-layout-overview td { color: var(--fg-muted); }
+    .template-layout-overview td b {
+      display: block;
+      font-weight: 600;
+      color: var(--fg-ink);
+      overflow-wrap: anywhere;
+    }
+    .template-layout-overview td span {
+      display: block;
+      font-size: var(--fg-text-num);
+      color: var(--fg-muted);
+    }
+    .template-layout-overview tbody tr:last-child th,
+    .template-layout-overview tbody tr:last-child td { border-bottom: 0; }
+
+    .template-notes a { color: inherit; text-underline-offset: .2em; }
+    .template-notes a:hover { color: var(--fg-ink); }
+    .template-notes a:focus-visible { outline: 2px solid var(--fg-accent); outline-offset: 2px; }
+
+    .template-handoff {
+      padding: 0 var(--fg-inset) var(--fg-inset);
+      background: var(--fg-stage);
+    }
+    .template-handoff-panel {
+      border: 1px solid var(--fg-rule);
+      background: var(--fg-surface);
+    }
+    .template-handoff-head {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(12rem, 22rem);
+      gap: 1rem 2rem;
+      align-items: end;
+      padding: 1.25rem;
+      border-bottom: 1px solid var(--fg-rule);
+    }
+    .template-handoff-kicker {
+      margin: 0 0 .25rem;
+      font-family: var(--fg-mono);
+      font-size: var(--fg-text-num);
+      line-height: 1.6;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      color: var(--fg-muted);
+    }
+    .template-handoff-head h2 {
+      margin: 0;
+      font-size: var(--fg-text-title);
+      font-weight: 620;
+      line-height: 1.35;
+      text-wrap: balance;
+    }
+    .template-handoff-sub,
+    .template-handoff-target {
+      margin: .375rem 0 0;
+      font-size: var(--fg-text-meta);
+      line-height: 1.65;
+      color: var(--fg-muted);
+      text-wrap: pretty;
+    }
+    .template-handoff-target {
+      margin: 0;
+      text-align: right;
+    }
+    .template-handoff-body {
+      display: grid;
+      grid-template-columns: 15rem minmax(0, 1fr);
+    }
+    .template-handoff-guide { padding: 1.25rem; }
+    .template-handoff-guide h3 {
+      margin: 0;
+      font-size: var(--fg-text-heading);
+      font-weight: 600;
+      line-height: 1.5;
+    }
+    .template-handoff-guide > p {
+      margin: .5rem 0 1rem;
+      font-size: var(--fg-text-meta);
+      line-height: 1.7;
+      color: var(--fg-muted);
+    }
+    .template-handoff-guide dl { margin: 0; }
+    .template-handoff-guide dt {
+      margin-top: .75rem;
+      font-size: var(--fg-text-meta);
+      font-weight: 600;
+      line-height: 1.5;
+    }
+    .template-handoff-guide dd {
+      margin: .125rem 0 0;
+      font-size: var(--fg-text-meta);
+      line-height: 1.65;
+      color: var(--fg-muted);
+    }
+    .template-prompt {
+      display: block;
+      min-width: 0;
+      margin: 0;
+      padding: 1.25rem;
+      border-left: 1px solid var(--fg-rule);
+      background: var(--slate-2);
+      font-family: var(--fg-mono);
+      font-size: var(--fg-text-meta);
+      line-height: 1.72;
+      color: var(--fg-ink);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      tab-size: 2;
+      user-select: text;
+    }
+    .template-prompt:focus-visible {
+      outline: 2px solid var(--fg-accent);
+      outline-offset: -3px;
+    }
+
+    @media (max-width: 68rem) {
+      :root { --fg-inset: 1rem; }
+      .template-layout { grid-template-columns: minmax(0, 1fr); }
+      .template-ui-slot { min-height: 26rem; }
+      .template-notes {
+        border-left: 0;
+        border-top: 1px solid var(--fg-rule);
+        padding: 1.25rem 1rem 2rem;
+      }
+      .template-handoff-head { grid-template-columns: minmax(0, 1fr); }
+      .template-handoff-target { text-align: left; }
+      .template-handoff-body { grid-template-columns: minmax(0, 1fr); }
+      .template-prompt {
+        border-left: 0;
+        border-top: 1px solid var(--fg-rule);
+      }
+    }
+
+    @media (max-width: 26rem) {
+      :root { --fg-inset: .75rem; }
+      .template-notes { padding: 1.125rem .875rem 1.75rem; }
+      .template-handoff-head,
+      .template-handoff-guide,
+      .template-prompt { padding: 1rem; }
+    }
+
+    @media print {
+      @page { margin: 14mm; }
+      body { background: #fff; }
+      .template-header { background: #fff; }
+      .template-layout { display: block; padding: 0; }
+      .template-canvas { padding: 0; background: #fff; }
+      .template-ui-slot { min-height: 0; container-type: normal; overflow: visible; }
+      .template-notes {
+        border-left: 0;
+        border-top: 1px solid var(--fg-rule);
+        padding: 1rem 0;
+      }
+      .template-handoff { padding: 0; background: #fff; }
+      .template-handoff-head { grid-template-columns: minmax(0, 1fr); }
+      .template-handoff-target { text-align: left; }
+      .template-handoff-body { display: block; }
+      .template-handoff-guide { padding: 0 0 1rem; }
+      .template-prompt {
+        border-left: 0;
+        border-top: 1px solid var(--fg-rule);
+        max-height: none;
+        overflow: visible;
+      }
+      .template-note,
+      .template-layout-overview tr { break-inside: avoid; }
+      .template-notes-head h2,
+      .template-note h3,
+      .template-handoff-head h2 { break-after: avoid; }
+      .template-layout-overview thead { display: table-header-group; }
+      .template-handoff-head { break-after: avoid; }
+      a { color: inherit; text-decoration: none; }
+      .ls-window { height: auto !important; }
+      .ls-body { grid-template-columns: 250px minmax(0, 1fr) !important; }
+      .ls-stage { min-height: 0 !important; }
+      .ls-window, .ls-states, .ls-stage, .ls-rc { break-inside: avoid; }
+      .ls-toast { display: none !important; }
+    }
+
+    /* ============================================================
+       项目 UI：LocalSend Go 首页
+       以下样式只作用于设计稿中的 .ls-* 元素，不改变交付外壳。
+       颜色与尺寸是设计提案，待用户确认后固化。
+       ============================================================ */
+    .ls-draft {
+      --ls-stage: #eeeee9;
+      --ls-surface: #ffffff;
+      --ls-rail: #fafaf7;
+      --ls-raise: #fbfbf8;
+      --ls-ink: #1b1d1a;
+      --ls-muted: #62645f;
+      --ls-faint: #6d6f67;
+      --ls-tag: #65675f;
+      --ls-line: #e8e8e2;
+      --ls-line-soft: #f0f0ea;
+      --ls-line-strong: #d8d8d1;
+      --ls-accent: #0f766e;
+      --ls-accent-hover: #0b5f58;
+      --ls-accent-soft: #e6f2ef;
+      --ls-ok: #15803d;
+      --ls-ok-soft: #eaf5ee;
+      --ls-warn: #b45309;
+      --ls-warn-soft: #fdf6e9;
+      --ls-warn-line: #f0d9b5;
+      --ls-danger: #b91c1c;
+      --ls-danger-soft: #fbefee;
+      --ls-radius-window: 14px;
+      --ls-radius-card: 12px;
+      --ls-radius-row: 9px;
+      --ls-radius-control: 8px;
+      --ls-font: system-ui, "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --ls-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+      background: var(--ls-stage);
+      color: var(--ls-ink);
+      font-family: var(--ls-font);
+      font-size: 13px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      padding: 1.25rem;
+    }
+    .ls-draft *,
+    .ls-draft *::before,
+    .ls-draft *::after { box-sizing: border-box; }
+    .ls-draft [hidden] { display: none !important; }
+    .ls-draft button { font: inherit; color: inherit; }
+    .ls-draft p, .ls-draft h2, .ls-draft h3, .ls-draft ul { margin: 0; }
+    .ls-draft ul { padding: 0; list-style: none; }
+    .ls-draft svg { display: block; }
+    .ls-draft :focus-visible {
+      outline: 2px solid var(--ls-accent);
+      outline-offset: 2px;
+    }
+
+    /* 评审标签：只用于设计稿，不进入产品界面 */
+    .ls-tag {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0 .5rem;
+      font-family: var(--ls-mono);
+      font-size: 12px;
+      line-height: 1.5;
+      letter-spacing: .01em;
+      color: var(--ls-tag);
+    }
+    .ls-tag b { font-weight: 600; color: #454740; }
+    .ls-reviewbar {
+      display: flex;
+      align-items: center;
+      min-height: 24px;
+      padding: 3px 14px;
+      background: #f6f6f1;
+      border-bottom: 1px dashed #deded6;
+    }
+    .ls-reviewbar.is-inset { padding-left: 16px; }
+
+    /* 窗口 */
+    .ls-window {
+      position: relative;
+      width: 100%;
+      max-width: 1020px;
+      height: 660px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      background: var(--ls-surface);
+      border: 1px solid var(--ls-line-strong);
+      border-radius: var(--ls-radius-window);
+      box-shadow: 0 12px 32px rgba(24, 28, 25, .07), 0 1px 2px rgba(24, 28, 25, .05);
+      overflow: hidden;
+    }
+
+    /* 顶部栏 */
+    .ls-appbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 56px;
+      padding: 8px 16px 8px 18px;
+      border-bottom: 1px solid var(--ls-line);
+      background: var(--ls-surface);
+    }
+    .ls-brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .ls-logo {
+      display: grid;
+      place-items: center;
+      width: 27px;
+      height: 27px;
+      border-radius: 8px;
+      background: var(--ls-accent-soft);
+      color: var(--ls-accent);
+      flex: none;
+    }
+    .ls-brandname {
+      font-size: 13px;
+      font-weight: 650;
+      letter-spacing: .01em;
+      white-space: nowrap;
+    }
+    .ls-appbar-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .ls-self {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      font-size: 12px;
+      color: var(--ls-muted);
+      white-space: nowrap;
+    }
+    .ls-self-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ls-ok);
+      flex: none;
+    }
+    .ls-self-label { color: var(--ls-faint); }
+    .ls-self-name {
+      max-width: 12rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ls-ink);
+    }
+    .ls-receive {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 28px;
+      padding: 4px 10px;
+      border: 1px solid var(--ls-line-strong);
+      border-radius: 999px;
+      background: var(--ls-raise);
+      font-size: 12px;
+      font-weight: 550;
+      color: #3d3f3a;
+      white-space: nowrap;
+    }
+    .ls-receive svg { color: var(--ls-accent); flex: none; }
+    .ls-receive b { font-weight: 600; color: var(--ls-ink); }
+
+    /* 主区 */
+    .ls-body {
+      display: grid;
+      grid-template-columns: 292px minmax(0, 1fr);
+      flex: 1;
+      min-height: 0;
+    }
+
+    /* 设备栏 */
+    .ls-rail {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      padding: 11px 12px 10px;
+      background: var(--ls-rail);
+      border-right: 1px solid var(--ls-line);
+    }
+    .ls-rail > .ls-tag { margin: 0 4px 7px; }
+    .ls-rail-head {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      padding: 0 4px;
+    }
+    .ls-rail-head h2 { font-size: 13px; font-weight: 650; }
+    .ls-count {
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: #eeeeE8;
+      font-family: var(--ls-mono);
+      font-size: 12px;
+      color: var(--ls-muted);
+    }
+    .ls-rail-sub {
+      padding: 2px 4px 12px;
+      font-size: 12px;
+      color: var(--ls-faint);
+    }
+    .ls-devices {
+      display: grid;
+      gap: 3px;
+      overflow-y: auto;
+      min-height: 0;
+      padding-bottom: 4px;
+    }
+    .ls-device {
+      display: grid;
+      grid-template-columns: 32px minmax(0, 1fr) auto;
+      gap: 9px;
+      align-items: center;
+      width: 100%;
+      padding: 8px;
+      border: 1px solid transparent;
+      border-radius: var(--ls-radius-row);
+      background: transparent;
+      text-align: left;
+      cursor: pointer;
+      transition: background .12s ease, border-color .12s ease;
+    }
+    .ls-device:hover { background: rgba(27, 29, 26, .035); }
+    .ls-device[aria-pressed="true"] {
+      background: var(--ls-surface);
+      border-color: var(--ls-line-strong);
+      box-shadow: inset 2px 0 0 var(--ls-accent), 0 1px 2px rgba(24, 28, 25, .05);
+    }
+    .ls-device:disabled { cursor: default; }
+    .ls-device:disabled:hover { background: transparent; }
+    .ls-device[aria-pressed="true"]:disabled:hover { background: var(--ls-surface); }
+    .ls-avatar {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: #f0f0ea;
+      color: #64665f;
+      flex: none;
+    }
+    .ls-device[aria-pressed="true"] .ls-avatar {
+      background: var(--ls-accent-soft);
+      color: var(--ls-accent);
+    }
+    .ls-dev-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ls-ink);
+    }
+    .ls-dev-meta {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 1px;
+      overflow: hidden;
+      font-size: 12px;
+      color: var(--ls-faint);
+      white-space: nowrap;
+    }
+    .ls-dev-meta .ls-ip {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-family: var(--ls-mono);
+      font-size: 12px;
+    }
+    .ls-trust { font-weight: 550; }
+    .ls-trust.is-https { color: var(--ls-ok); }
+    .ls-trust.is-http { color: var(--ls-warn); }
+    .ls-dev-time {
+      align-self: start;
+      padding-top: 2px;
+      font-size: 12px;
+      color: var(--ls-faint);
+      white-space: nowrap;
+    }
+    .ls-rail-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: auto;
+      padding: 9px 4px 1px;
+      border-top: 1px solid var(--ls-line);
+      font-size: 12px;
+      color: var(--ls-faint);
+    }
+    .ls-live { display: inline-flex; align-items: center; gap: 6px; }
+    .ls-live i {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ls-ok);
+      box-shadow: 0 0 0 3px rgba(21, 128, 61, .12);
+    }
+
+    /* 发送工作区 */
+    .ls-work {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--ls-surface);
+    }
+    .ls-peer {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 13px 20px 12px;
+      border-bottom: 1px solid var(--ls-line-soft);
+      flex: none;
+    }
+    .ls-peer .ls-avatar { width: 38px; height: 38px; border-radius: 9px; }
+    .ls-peer-id { min-width: 0; flex: 1; }
+    .ls-peer-id h2 {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 15px;
+      font-weight: 650;
+      line-height: 1.35;
+    }
+    .ls-peer-meta {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      margin-top: 2px;
+      font-size: 12px;
+      color: var(--ls-muted);
+      white-space: nowrap;
+    }
+    .ls-addr {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-family: var(--ls-mono);
+      font-size: 12px;
+      color: #4d4f49;
+    }
+
+    .ls-http-warning {
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      margin: 11px 20px 0;
+      padding: 8px 10px;
+      border: 1px solid var(--ls-warn-line);
+      border-radius: var(--ls-radius-control);
+      background: var(--ls-warn-soft);
+      font-size: 12px;
+      line-height: 1.55;
+      color: #7c4308;
+      flex: none;
+    }
+    .ls-http-warning svg { margin-top: 1px; color: var(--ls-warn); flex: none; }
+
+    .ls-workbody {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 14px 20px 0;
+    }
+
+    /* 拖放区 */
+    .ls-drop {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      width: 100%;
+      min-height: 132px;
+      padding: 16px;
+      border: 1.5px dashed #cfd2ca;
+      border-radius: var(--ls-radius-card);
+      background: var(--ls-raise);
+      text-align: center;
+      cursor: pointer;
+      transition: border-color .12s ease, background .12s ease;
+    }
+    .ls-drop:hover,
+    .ls-drop.is-over {
+      border-color: var(--ls-accent);
+      background: var(--ls-accent-soft);
+    }
+    .ls-drop:disabled {
+      cursor: default;
+      opacity: .55;
+    }
+    .ls-drop:disabled:hover {
+      border-color: #cfd2ca;
+      background: var(--ls-raise);
+    }
+    .ls-drop-icon {
+      display: grid;
+      place-items: center;
+      width: 36px;
+      height: 36px;
+      margin-bottom: 4px;
+      border: 1px solid var(--ls-line);
+      border-radius: 50%;
+      background: var(--ls-surface);
+      color: var(--ls-muted);
+    }
+    .ls-drop-title { font-size: 13px; font-weight: 600; }
+    .ls-drop-sub { font-size: 12px; color: var(--ls-muted); }
+    .ls-drop-sub .ls-link {
+      color: var(--ls-accent);
+      font-weight: 600;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
+    /* 文件队列 */
+    .ls-queue { margin-top: 13px; padding-bottom: 8px; }
+    .ls-queue > .ls-tag { margin-bottom: 6px; }
+    .ls-queue-head {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      margin-bottom: 1px;
+    }
+    .ls-queue-head h3 { font-size: 12px; font-weight: 650; }
+    .ls-queue-head h3 span { font-weight: 500; color: var(--ls-muted); }
+    .ls-clear {
+      margin-left: auto;
+      padding: 2px 0;
+      border: 0;
+      background: none;
+      font-size: 12px;
+      color: var(--ls-muted);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      cursor: pointer;
+    }
+    .ls-clear:hover { color: var(--ls-ink); }
+    .ls-files { border-top: 1px solid var(--ls-line-soft); }
+    .ls-file {
+      display: grid;
+      grid-template-columns: 30px minmax(0, 1fr) auto 22px;
+      gap: 9px;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--ls-line-soft);
+    }
+    .ls-file:last-child { border-bottom: 0; }
+    .ls-ftype {
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      background: #f1f1ec;
+      color: #5f615c;
+      font-family: var(--ls-mono);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: .03em;
+    }
+    .ls-file-main { display: block; min-width: 0; }
+    .ls-file-name {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12px;
+      font-weight: 550;
+    }
+    .ls-file-meta {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin-top: 1px;
+      font-size: 12px;
+      color: var(--ls-faint);
+    }
+    .ls-file-bar {
+      display: none;
+      width: 100%;
+      max-width: 260px;
+      height: 3px;
+      margin-top: 4px;
+      border-radius: 999px;
+      background: var(--ls-line-soft);
+      overflow: hidden;
+    }
+    .ls-file-bar span {
+      display: block;
+      width: 0;
+      height: 100%;
+      border-radius: inherit;
+      background: var(--ls-accent);
+      transition: width .08s linear;
+    }
+    .ls-file.is-uploading .ls-file-bar,
+    .ls-file.is-done .ls-file-bar { display: block; }
+    .ls-file.is-done .ls-file-bar span { background: var(--ls-ok); }
+    .ls-file-pct {
+      font-family: var(--ls-mono);
+      font-size: 12px;
+      color: var(--ls-faint);
+      white-space: nowrap;
+      min-width: 3.25rem;
+      text-align: right;
+    }
+    .ls-file.is-done .ls-file-pct { color: var(--ls-ok); }
+    .ls-remove {
+      display: grid;
+      place-items: center;
+      width: 22px;
+      height: 22px;
+      border: 0;
+      border-radius: 6px;
+      background: none;
+      color: var(--ls-faint);
+      font-size: 15px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .ls-remove:hover { background: #f0f0ea; color: var(--ls-ink); }
+    .ls-work.is-sending .ls-remove { visibility: hidden; }
+
+    /* 操作条 */
+    .ls-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 20px;
+      border-top: 1px solid var(--ls-line);
+      background: #fcfcf9;
+      flex: none;
+    }
+    .ls-summary { min-width: 0; font-size: 12px; color: var(--ls-muted); }
+    .ls-summary-text {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .ls-progress {
+      display: block;
+      width: 100%;
+      max-width: 190px;
+      height: 3px;
+      margin-top: 4px;
+      border-radius: 999px;
+      background: var(--ls-line);
+      overflow: hidden;
+    }
+    .ls-progress span {
+      display: block;
+      width: 0;
+      height: 100%;
+      border-radius: inherit;
+      background: var(--ls-accent);
+      transition: width .08s linear;
+    }
+    .ls-action-buttons { display: flex; align-items: center; gap: 8px; flex: none; }
+    .ls-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 34px;
+      padding: 0 14px;
+      border: 1px solid var(--ls-line-strong);
+      border-radius: var(--ls-radius-control);
+      background: var(--ls-surface);
+      font-size: 12px;
+      font-weight: 600;
+      color: #333530;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background .12s ease, border-color .12s ease;
+    }
+    .ls-btn:hover { background: #f7f7f2; }
+    .ls-btn.is-primary {
+      border-color: var(--ls-accent);
+      background: var(--ls-accent);
+      color: #fff;
+    }
+    .ls-btn.is-primary:hover { background: var(--ls-accent-hover); }
+    .ls-btn:disabled {
+      cursor: not-allowed;
+      opacity: .45;
+    }
+    .ls-btn.is-primary:disabled:hover { background: var(--ls-accent); }
+    .ls-send-label {
+      max-width: 15rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* 提示条 */
+    .ls-toast {
+      position: absolute;
+      right: 16px;
+      bottom: 72px;
+      z-index: 5;
+      max-width: calc(100% - 32px);
+      padding: 9px 12px;
+      border-radius: var(--ls-radius-row);
+      background: #202521;
+      color: #fff;
+      font-size: 12px;
+      line-height: 1.45;
+      box-shadow: 0 8px 24px rgba(20, 24, 21, .24);
+    }
+
+    /* 接收请求：独立状态画布 */
+    .ls-states { margin-top: 1.5rem; }
+    .ls-states > .ls-tag { margin-bottom: 8px; }
+    .ls-stage {
+      display: grid;
+      place-items: center;
+      min-height: 470px;
+      padding: 28px;
+      border-radius: var(--ls-radius-window);
+      background: #242a27;
+      box-shadow: 0 12px 32px rgba(24, 28, 25, .10);
+    }
+    .ls-rc {
+      width: min(468px, 100%);
+      padding: 18px;
+      border-radius: var(--ls-radius-window);
+      background: var(--ls-surface);
+      color: var(--ls-ink);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, .32);
+      font-family: var(--ls-font);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .ls-rc-view { display: grid; gap: 12px; }
+    .ls-rc-head {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .ls-rc-icon {
+      display: grid;
+      place-items: center;
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      background: var(--ls-accent-soft);
+      color: var(--ls-accent);
+      flex: none;
+    }
+    .ls-rc-head h3 { font-size: 15px; font-weight: 650; line-height: 1.35; }
+    .ls-rc-head p { margin-top: 2px; font-size: 12px; color: var(--ls-muted); }
+    .ls-rc-head p b { font-weight: 600; color: var(--ls-ink); }
+    .ls-mono { font-family: var(--ls-mono); font-size: 12px; }
+    .ls-rc-count {
+      margin-left: auto;
+      padding-top: 2px;
+      font-family: var(--ls-mono);
+      font-size: 12px;
+      color: var(--ls-muted);
+      white-space: nowrap;
+    }
+    .ls-rc-trust {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: var(--ls-ok-soft);
+      font-size: 12px;
+      color: #14612f;
+    }
+    .ls-rc-trust svg { flex: none; }
+    .ls-rc-trust .ls-mono { color: #2c6b42; }
+    .ls-rc-files {
+      border-top: 1px solid var(--ls-line-soft);
+      border-bottom: 1px solid var(--ls-line-soft);
+    }
+    .ls-rc-file {
+      display: grid;
+      grid-template-columns: 28px minmax(0, 1fr) auto;
+      gap: 8px;
+      align-items: center;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--ls-line-soft);
+    }
+    .ls-rc-file:last-child { border-bottom: 0; }
+    .ls-rc-file .ls-ftype { width: 28px; height: 28px; font-size: 12px; }
+    .ls-rc-file-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12px;
+      font-weight: 550;
+    }
+    .ls-rc-file-size { font-size: 12px; color: var(--ls-faint); white-space: nowrap; }
+    .ls-rc-file-main { min-width: 0; }
+    .ls-rc-bar {
+      height: 3px;
+      margin-top: 4px;
+      border-radius: 999px;
+      background: var(--ls-line-soft);
+      overflow: hidden;
+    }
+    .ls-rc-bar span {
+      display: block;
+      width: 0;
+      height: 100%;
+      border-radius: inherit;
+      background: var(--ls-accent);
+      transition: width .1s linear;
+    }
+    .ls-rc-state {
+      font-family: var(--ls-mono);
+      font-size: 12px;
+      color: var(--ls-faint);
+      white-space: nowrap;
+    }
+    .ls-rc-total {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--ls-muted);
+    }
+    .ls-rc-total b { font-family: var(--ls-mono); font-size: 12px; color: var(--ls-ink); }
+    .ls-rc-dest {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border: 1px solid var(--ls-line);
+      border-radius: var(--ls-radius-control);
+      background: #f8f8f4;
+      color: var(--ls-muted);
+    }
+    .ls-rc-dest svg { color: var(--ls-faint); flex: none; }
+    .ls-rc-dest span { display: block; font-size: 12px; color: var(--ls-faint); }
+    .ls-rc-dest code {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-family: var(--ls-mono);
+      font-size: 12px;
+      color: #3e403b;
+    }
+    .ls-rc-actions { display: flex; align-items: center; gap: 8px; }
+    .ls-rc-actions .ls-btn { flex: none; min-height: 36px; }
+    .ls-rc-actions .ls-btn.is-primary { flex: 1; }
+
+    .ls-rc-overall { display: flex; align-items: center; gap: 9px; }
+    .ls-rc-overall .ls-rc-bar { flex: 1; height: 4px; margin: 0; }
+    .ls-rc-pct {
+      min-width: 2.6rem;
+      text-align: right;
+      font-family: var(--ls-mono);
+      font-size: 12px;
+      color: var(--ls-muted);
+    }
+    .ls-rc-result {
+      display: grid;
+      justify-items: center;
+      gap: 6px;
+      padding: 16px 8px 6px;
+      text-align: center;
+    }
+    .ls-rc-result-icon {
+      display: grid;
+      place-items: center;
+      width: 48px;
+      height: 48px;
+      margin-bottom: 4px;
+      border-radius: 50%;
+      background: var(--ls-ok-soft);
+      color: var(--ls-ok);
+      font-size: 20px;
+      font-weight: 600;
+    }
+    .ls-rc-result-icon.is-warn { background: var(--ls-warn-soft); color: var(--ls-warn); }
+    .ls-rc-result-icon.is-danger { background: var(--ls-danger-soft); color: var(--ls-danger); }
+    .ls-rc-result h3 { font-size: 15px; font-weight: 650; }
+    .ls-rc-result p {
+      max-width: 22rem;
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--ls-muted);
+    }
+    .ls-rc-result .ls-mono { display: inline; }
+
+    /* 容器适配：设计稿在窄画布中的退化方式，不是移动端产品 */
+    @container canvas (max-width: 60rem) {
+      .ls-draft { padding: 1rem; }
+      .ls-body { grid-template-columns: 264px minmax(0, 1fr); }
+    }
+    @container canvas (max-width: 46rem) {
+      .ls-window { height: auto; min-height: 0; }
+      .ls-body { grid-template-columns: minmax(0, 1fr); }
+      .ls-rail {
+        border-right: 0;
+        border-bottom: 1px solid var(--ls-line);
+        max-height: 300px;
+      }
+      .ls-devices {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px;
+        overflow-y: auto;
+      }
+      .ls-rail-foot { margin-top: 8px; }
+      .ls-work { min-height: 420px; }
+      .ls-appbar { flex-wrap: wrap; padding-block: 10px; }
+      .ls-appbar-right { margin-left: auto; }
+    }
+    @container canvas (max-width: 34rem) {
+      .ls-draft { padding: .75rem; }
+      .ls-appbar { gap: 8px 12px; }
+      .ls-self { display: none; }
+      .ls-window { border-radius: 12px; }
+      .ls-peer { padding-inline: 14px; }
+      .ls-workbody { padding-inline: 14px; }
+      .ls-actions { padding-inline: 14px; }
+      .ls-http-warning { margin-inline: 14px; }
+      .ls-devices { grid-template-columns: minmax(0, 1fr); }
+      .ls-stage { padding: 16px; min-height: 0; }
+      .ls-rc { padding: 14px; }
+      .ls-reviewbar { padding-inline: 10px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .ls-draft *, .ls-draft *::before, .ls-draft *::after {
+        transition: none !important;
+        animation: none !important;
+      }
+    }
+    /* ============================================================
+       设计修订
+       Radix Colors、0.5px 发丝线、12/13/15 三级字号、
+       无装饰性阴影、仅进度使用 250ms ease-out。
+       以下规则覆盖上面的初稿样式。
+       ============================================================ */
+    :root {
+      --slate-1: #fcfcfd;
+      --slate-2: #f9f9fb;
+      --slate-3: #f0f0f3;
+      --slate-4: #e8e8ec;
+      --slate-5: #e0e1e6;
+      --slate-6: #d9d9e0;
+      --slate-7: #cdced6;
+      --slate-8: #b9bbc6;
+      --slate-9: #8b8d98;
+      --slate-10: #80838d;
+      --slate-11: #60646c;
+      --slate-12: #1c2024;
+
+      --indigo-1: #fdfdfe;
+      --indigo-2: #f7f9ff;
+      --indigo-3: #edf2fe;
+      --indigo-4: #e1e9ff;
+      --indigo-5: #d2deff;
+      --indigo-6: #c1d0ff;
+      --indigo-7: #abbdf9;
+      --indigo-8: #8da4ef;
+      --indigo-9: #3e63dd;
+      --indigo-10: #3358d4;
+      --indigo-11: #3a5bc7;
+      --indigo-12: #1f2d5c;
+
+      --green-1: #fbfefc;
+      --green-2: #f4fbf6;
+      --green-3: #e6f6eb;
+      --green-4: #d6f1df;
+      --green-5: #c4e8d1;
+      --green-6: #adddc0;
+      --green-7: #8eceaa;
+      --green-8: #5bb98b;
+      --green-9: #30a46c;
+      --green-10: #2b9a66;
+      --green-11: #218358;
+      --green-12: #193b2d;
+
+      --amber-1: #fefdfb;
+      --amber-2: #fefbe9;
+      --amber-3: #fff7c2;
+      --amber-4: #ffee9c;
+      --amber-5: #fbe577;
+      --amber-6: #f3d673;
+      --amber-7: #e9c162;
+      --amber-8: #e2a336;
+      --amber-9: #ffc53d;
+      --amber-10: #ffba18;
+      --amber-11: #ab6400;
+      --amber-12: #4f3422;
+
+      --red-1: #fffcfc;
+      --red-2: #fff7f7;
+      --red-3: #feebec;
+      --red-4: #ffdbdc;
+      --red-5: #ffcdce;
+      --red-6: #fdbdbe;
+      --red-7: #f4a9aa;
+      --red-8: #eb8e90;
+      --red-9: #e5484d;
+      --red-10: #dc3e42;
+      --red-11: #ce2c31;
+      --red-12: #641723;
+
+      --fg-stage: var(--slate-2);
+      --fg-surface: #fff;
+      --fg-ink: var(--slate-12);
+      --fg-muted: var(--slate-11);
+      --fg-rule: var(--slate-6);
+      --fg-rule-soft: var(--slate-4);
+      --fg-rule-strong: var(--slate-8);
+      --fg-accent: var(--indigo-9);
+      --fg-text-heading: .9375rem;
+      --fg-text-num: .75rem;
+    }
+
+    .template-header,
+    .template-ui-slot,
+    .template-notes,
+    .template-handoff-panel,
+    .template-handoff-head,
+    .template-prompt,
+    .template-note,
+    .template-layout-overview th,
+    .template-layout-overview td,
+    .template-layout-overview thead th { border-width: .5px; }
+
+    .ls-draft {
+      --ls-stage: var(--slate-3);
+      --ls-surface: #fff;
+      --ls-rail: var(--slate-2);
+      --ls-raise: var(--slate-2);
+      --ls-ink: var(--slate-12);
+      --ls-muted: var(--slate-11);
+      --ls-faint: var(--slate-11);
+      --ls-tag: var(--slate-11);
+      --ls-line: var(--slate-6);
+      --ls-line-soft: var(--slate-6);
+      --ls-line-strong: var(--slate-7);
+      --ls-accent: var(--indigo-9);
+      --ls-accent-hover: var(--indigo-10);
+      --ls-accent-soft: var(--indigo-3);
+      --ls-focus: var(--indigo-8);
+      --ls-ok: var(--green-11);
+      --ls-ok-soft: var(--green-3);
+      --ls-warn: var(--amber-11);
+      --ls-warn-soft: var(--amber-3);
+      --ls-warn-line: var(--amber-6);
+      --ls-danger: var(--red-11);
+      --ls-danger-soft: var(--red-3);
+      --ls-radius-window: 8px;
+      --ls-radius-card: 8px;
+      --ls-radius-row: 6px;
+      --ls-radius-control: 6px;
+      --ls-font: system-ui, "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --ls-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+      background: var(--slate-3);
+      padding: 20px;
+      font-family: var(--ls-font);
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--slate-12);
+    }
+
+    .ls-window {
+      width: 100%;
+      max-width: 1000px;
+      height: 680px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: #fff;
+      border-width: .5px;
+      border-color: var(--slate-6);
+      border-radius: 8px;
+      box-shadow: none;
+    }
+    .ls-reviewbar {
+      min-height: 28px;
+      padding: 2px 14px;
+      background: var(--slate-2);
+      border-bottom: .5px dashed var(--slate-6);
+    }
+    .ls-reviewbar.is-inset { padding-left: 16px; }
+    .ls-tag {
+      gap: 0 8px;
+      font-family: var(--ls-mono);
+      font-size: 12px;
+      line-height: 1.5;
+      letter-spacing: 0;
+      color: var(--slate-11);
+    }
+    .ls-tag b { font-weight: 600; color: var(--slate-12); }
+
+    .ls-appbar {
+      min-height: 56px;
+      padding: 0 16px;
+      background: #fff;
+      border-bottom: .5px solid var(--slate-6);
+    }
+    .ls-brand { gap: 8px; }
+    .ls-logo {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--indigo-3);
+      color: var(--indigo-11);
+    }
+    .ls-brandname { font-size: 13px; font-weight: 600; }
+    .ls-appbar-right { gap: 16px; }
+    .ls-self { gap: 6px; font-size: 12px; }
+    .ls-self-dot { background: var(--green-9); }
+    .ls-self-label { color: var(--slate-11); }
+    .ls-self-name { font-size: 12px; font-weight: 500; color: var(--slate-12); }
+    .ls-receive {
+      min-height: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: none;
+      font-size: 12px;
+      color: var(--slate-11);
+    }
+    .ls-receive svg { color: var(--indigo-11); }
+    .ls-receive b { font-weight: 500; color: var(--slate-12); }
+
+    .ls-body { grid-template-columns: 292px minmax(0, 1fr); }
+    .ls-rail {
+      padding: 12px;
+      background: var(--slate-2);
+      border-right: .5px solid var(--slate-6);
+    }
+    .ls-rail > .ls-tag { margin: 0 8px 8px; }
+    .ls-rail-head { gap: 8px; padding: 0 8px; }
+    .ls-rail-head h2 { font-size: 13px; font-weight: 600; }
+    .ls-count {
+      padding: 0;
+      border-radius: 0;
+      background: none;
+      font-size: 12px;
+      color: var(--slate-11);
+    }
+    .ls-devices { gap: 2px; padding: 8px 0 4px; }
+    .ls-device {
+      gap: 10px;
+      padding: 8px;
+      border-width: .5px;
+      border-radius: 6px;
+      transition: none;
+    }
+    .ls-device:hover { background: var(--slate-3); }
+    .ls-device:disabled { opacity: .55; }
+    .ls-device[aria-pressed="true"],
+    .ls-device[aria-pressed="true"]:hover {
+      background: var(--indigo-5);
+      border-color: var(--indigo-7);
+      box-shadow: none;
+    }
+    .ls-avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 4px;
+      background: var(--slate-3);
+      color: var(--slate-11);
+    }
+    .ls-device[aria-pressed="true"] .ls-avatar {
+      background: #fff;
+      color: var(--indigo-11);
+    }
+    .ls-device[aria-pressed="true"] .ls-dev-meta,
+    .ls-device[aria-pressed="true"] .ls-dev-time { color: var(--slate-12); }
+    .ls-device[aria-pressed="true"] .ls-trust.is-https { color: var(--green-12); }
+    .ls-device[aria-pressed="true"] .ls-trust.is-http { color: var(--amber-12); }
+    .ls-dev-name { font-size: 13px; font-weight: 500; }
+    .ls-dev-meta {
+      gap: 8px;
+      margin-top: 1px;
+      font-size: 12px;
+      color: var(--slate-11);
+    }
+    .ls-dev-meta .ls-ip,
+    .ls-ip {
+      font-size: 12px;
+      color: var(--slate-11);
+    }
+    .ls-trust {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .ls-trust.is-https { color: var(--green-11); }
+    .ls-trust.is-http { color: var(--amber-11); }
+    .ls-dev-time {
+      padding-top: 1px;
+      font-size: 12px;
+      color: var(--slate-11);
+    }
+    .ls-rail-foot {
+      padding: 10px 8px 0;
+      border-top: .5px solid var(--slate-6);
+      font-size: 12px;
+      color: var(--slate-11);
+    }
+    .ls-live { gap: 6px; }
+    .ls-live i { background: var(--green-9); box-shadow: none; }
+
+    .ls-peer {
+      gap: 12px;
+      padding: 14px 20px;
+      border-bottom: .5px solid var(--slate-6);
+    }
+    .ls-peer .ls-avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 4px;
+      background: var(--slate-3);
+      color: var(--slate-11);
+    }
+    .ls-peer-id h2 { font-size: 15px; font-weight: 600; }
+    .ls-peer-meta {
+      gap: 8px;
+      margin-top: 2px;
+      font-size: 12px;
+      color: var(--slate-11);
+    }
+    .ls-addr { font-size: 12px; color: var(--slate-11); }
+
+    .ls-http-warning {
+      gap: 8px;
+      margin: 12px 20px 0;
+      padding: 8px 12px;
+      border-width: .5px;
+      border-color: var(--amber-6);
+      border-radius: 6px;
+      background: var(--amber-3);
+      font-size: 13px;
+      line-height: 1.6;
+      color: var(--amber-12);
+    }
+    .ls-http-warning svg { margin-top: 2px; color: var(--amber-11); }
+
+    .ls-workbody { padding: 16px 20px 0; }
+    .ls-work.is-sending .ls-drop { display: none; }
+    .ls-work.is-sending .ls-clear { visibility: hidden; }
+    .ls-drop {
+      gap: 4px;
+      min-height: 120px;
+      padding: 16px;
+      border-width: .5px;
+      border-color: var(--slate-7);
+      border-radius: 8px;
+      background: var(--slate-2);
+      transition: none;
+    }
+    .ls-drop:hover,
+    .ls-drop.is-over {
+      border-color: var(--indigo-7);
+      background: var(--indigo-3);
+    }
+    .ls-drop:disabled:hover {
+      border-color: var(--slate-7);
+      background: var(--slate-2);
+    }
+    .ls-drop-icon {
+      width: auto;
+      height: auto;
+      margin: 0 0 2px;
+      border: 0;
+      border-radius: 0;
+      background: none;
+      color: var(--slate-11);
+    }
+    .ls-drop-title { font-size: 13px; font-weight: 500; }
+    .ls-drop-sub { font-size: 12px; color: var(--slate-11); }
+    .ls-link { color: var(--indigo-11); font-weight: 500; }
+
+    .ls-queue { margin-top: 16px; padding-bottom: 8px; }
+    .ls-queue > .ls-tag { margin-bottom: 6px; }
+    .ls-queue-head { gap: 8px; align-items: center; margin-bottom: 2px; }
+    .ls-queue-head h3 { font-size: 13px; font-weight: 600; }
+    .ls-clear {
+      display: inline-flex;
+      align-items: center;
+      min-height: 32px;
+      padding: 0 4px;
+      font-size: 12px;
+      color: var(--slate-11);
+    }
+    .ls-clear:hover { color: var(--slate-12); }
+    .ls-files { border-top: .5px solid var(--slate-6); }
+    .ls-file {
+      grid-template-columns: 30px minmax(0, 1fr) auto 32px;
+      gap: 8px;
+      padding: 8px 0;
+      border-bottom: .5px solid var(--slate-6);
+    }
+    .ls-ftype {
+      width: 30px;
+      height: 30px;
+      border-radius: 4px;
+      background: var(--slate-3);
+      color: var(--slate-11);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .ls-file-name { font-size: 13px; font-weight: 400; }
+    .ls-file-meta { gap: 6px; margin-top: 1px; font-size: 12px; color: var(--slate-11); }
+    .ls-file-bar {
+      max-width: 240px;
+      height: 2px;
+      margin-top: 5px;
+      background: var(--slate-4);
+    }
+    .ls-file-bar span {
+      background: var(--indigo-9);
+      transition: width 250ms ease-out;
+    }
+    .ls-file.is-done .ls-file-bar span { background: var(--green-9); }
+    .ls-file-pct { font-size: 12px; color: var(--slate-11); }
+    .ls-file.is-done .ls-file-pct { color: var(--green-11); }
+    .ls-remove {
+      width: 32px;
+      height: 32px;
+      border-radius: 4px;
+      color: var(--slate-11);
+      font-size: 16px;
+    }
+    .ls-remove:hover { background: var(--slate-3); color: var(--slate-12); }
+
+    .ls-actions {
+      padding: 10px 20px;
+      border-top: .5px solid var(--slate-6);
+      background: var(--slate-2);
+    }
+    .ls-summary { font-size: 12px; color: var(--slate-11); }
+    .ls-progress {
+      max-width: 180px;
+      height: 2px;
+      margin-top: 5px;
+      background: var(--slate-4);
+    }
+    .ls-progress span {
+      background: var(--indigo-9);
+      transition: width 250ms ease-out;
+    }
+    .ls-btn {
+      min-height: 34px;
+      padding: 0 14px;
+      border-width: .5px;
+      border-color: var(--slate-7);
+      border-radius: 6px;
+      background: #fff;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--slate-12);
+      transition: none;
+    }
+    .ls-btn:hover { background: var(--slate-4); }
+    .ls-btn.is-primary {
+      border-color: var(--indigo-9);
+      background: var(--indigo-9);
+      color: #fff;
+    }
+    .ls-btn.is-primary:hover {
+      border-color: var(--indigo-10);
+      background: var(--indigo-10);
+    }
+    .ls-btn:disabled,
+    .ls-btn.is-primary:disabled {
+      border-color: var(--slate-6);
+      background: var(--slate-3);
+      color: var(--slate-8);
+      opacity: 1;
+    }
+    .ls-btn.is-primary:disabled:hover {
+      border-color: var(--slate-6);
+      background: var(--slate-3);
+    }
+    .ls-toast {
+      right: 16px;
+      bottom: 68px;
+      padding: 8px 12px;
+      border-radius: 6px;
+      background: var(--slate-12);
+      color: #fff;
+      font-size: 12px;
+      box-shadow: none;
+    }
+
+    .ls-states { max-width: 1000px; margin: 24px auto 0; }
+    .ls-states > .ls-tag { margin-bottom: 8px; }
+    .ls-stage {
+      min-height: 440px;
+      padding: 28px;
+      border-radius: 8px;
+      background: var(--slate-12);
+      box-shadow: none;
+    }
+    .ls-rc {
+      width: min(440px, 100%);
+      padding: 20px;
+      border-radius: 8px;
+      background: #fff;
+      box-shadow: none;
+      font-size: 13px;
+    }
+    .ls-rc-view { gap: 12px; }
+    .ls-rc-head { gap: 10px; }
+    .ls-rc-icon {
+      width: auto;
+      height: auto;
+      margin-top: 2px;
+      border-radius: 0;
+      background: none;
+      color: var(--indigo-11);
+    }
+    .ls-rc-head h3 { font-size: 15px; font-weight: 600; }
+    .ls-rc-head p { margin-top: 2px; font-size: 12px; color: var(--slate-11); }
+    .ls-rc-head p b { font-weight: 500; color: var(--slate-12); }
+    .ls-mono { font-size: 12px; }
+    .ls-rc-count { font-size: 12px; color: var(--slate-11); }
+    .ls-rc-trust {
+      gap: 6px;
+      padding: 0;
+      border-radius: 0;
+      background: none;
+      font-size: 12px;
+      color: var(--green-11);
+    }
+    .ls-rc-files {
+      border-top: .5px solid var(--slate-6);
+      border-bottom: .5px solid var(--slate-6);
+    }
+    .ls-rc-file {
+      gap: 8px;
+      padding: 7px 0;
+      border-bottom: .5px solid var(--slate-6);
+    }
+    .ls-rc-file .ls-ftype {
+      width: 28px;
+      height: 28px;
+      background: var(--slate-3);
+      color: var(--slate-11);
+      font-size: 12px;
+    }
+    .ls-rc-file-name { font-size: 13px; font-weight: 400; }
+    .ls-rc-file-size { font-size: 12px; color: var(--slate-11); }
+    .ls-rc-bar {
+      height: 2px;
+      margin-top: 5px;
+      background: var(--slate-4);
+    }
+    .ls-rc-bar span {
+      background: var(--indigo-9);
+      transition: width 250ms ease-out;
+    }
+    .ls-rc-state { font-size: 12px; color: var(--slate-11); }
+    .ls-rc-total { font-size: 12px; color: var(--slate-11); }
+    .ls-rc-total b { font-size: 12px; color: var(--slate-12); }
+    .ls-rc-dest {
+      padding: 8px 10px;
+      border-width: .5px;
+      border-color: var(--slate-6);
+      border-radius: 6px;
+      background: var(--slate-2);
+    }
+    .ls-rc-dest svg,
+    .ls-rc-dest span { color: var(--slate-11); }
+    .ls-rc-dest span { font-size: 12px; }
+    .ls-rc-dest code { font-size: 12px; color: var(--slate-12); }
+    .ls-rc-actions .ls-btn { min-height: 36px; }
+    .ls-rc-pct { font-size: 12px; color: var(--slate-11); }
+    .ls-rc-result { padding: 12px 8px 4px; }
+    .ls-rc-result-icon {
+      width: 44px;
+      height: 44px;
+      background: var(--green-3);
+      color: var(--green-11);
+      font-size: 20px;
+    }
+    .ls-rc-result-icon.is-warn { background: var(--amber-3); color: var(--amber-11); }
+    .ls-rc-result-icon.is-danger { background: var(--red-3); color: var(--red-11); }
+    .ls-rc-result h3 { font-size: 15px; font-weight: 600; }
+    .ls-rc-result p { font-size: 13px; line-height: 1.6; color: var(--slate-11); }
+
+    .ls-window,
+    .ls-reviewbar,
+    .ls-appbar,
+    .ls-rail,
+    .ls-rail-foot,
+    .ls-peer,
+    .ls-http-warning,
+    .ls-drop,
+    .ls-files,
+    .ls-file,
+    .ls-actions,
+    .ls-btn,
+    .ls-device,
+    .ls-rc-files,
+    .ls-rc-file,
+    .ls-rc-dest { border-width: .5px; }
+
+    @container canvas (max-width: 60rem) {
+      .ls-draft { padding: 16px; }
+      .ls-body { grid-template-columns: 264px minmax(0, 1fr); }
+    }
+    @container canvas (max-width: 46rem) {
+      .ls-window { height: auto; }
+      .ls-body { grid-template-columns: minmax(0, 1fr); }
+      .ls-rail {
+        border-right: 0;
+        border-bottom: .5px solid var(--slate-6);
+        max-height: 300px;
+      }
+      .ls-devices {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px;
+      }
+      .ls-appbar {
+        flex-wrap: wrap;
+        padding-block: 12px;
+      }
+      .ls-work { min-height: 420px; }
+    }
+    @container canvas (max-width: 34rem) {
+      .ls-draft { padding: 12px; }
+      .ls-self { display: none; }
+      .ls-devices { grid-template-columns: minmax(0, 1fr); }
+      .ls-peer { padding-inline: 14px; }
+      .ls-workbody { padding-inline: 14px; }
+      .ls-actions { padding-inline: 14px; }
+      .ls-http-warning { margin-inline: 14px; }
+      .ls-stage { padding: 16px; }
+      .ls-rc { padding: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="template-header">
+    <h1 class="template-header-name">LocalSend Go</h1>
+    <p class="template-header-kind">首页设计与开发交接</p>
+  </header>
+
+  <main>
+    <div class="template-layout">
+      <section class="template-canvas" aria-labelledby="template-canvas-title">
+        <h2 class="template-sr-only" id="template-canvas-title">首页设计</h2>
+        <div class="template-ui-slot">
+          <div class="ls-draft">
+
+            <!-- ============ 首页窗口 ============ -->
+            <div class="ls-window" aria-label="LocalSend Go 首页设计稿">
+              <div class="ls-reviewbar">
+                <span class="ls-tag"><b>Top-nav + Content</b><span>顶部导航，页面级</span></span>
+              </div>
+
+              <header class="ls-appbar">
+                <div class="ls-brand">
+                  <span class="ls-logo" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+                      <path d="M2.5 5.5H11m0 0L8.8 3.3M11 5.5 8.8 7.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                      <path d="M13.5 10.5H5m0 0 2.2-2.2M5 10.5l2.2 2.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                  </span>
+                  <span class="ls-brandname">LocalSend Go</span>
+                </div>
+                <div class="ls-appbar-right">
+                  <div class="ls-self" title="本机名称">
+                    <span class="ls-self-dot" aria-hidden="true"></span>
+                    <span class="ls-self-label">本机</span>
+                    <span class="ls-self-name">Go Device</span>
+                  </div>
+                  <span class="ls-receive" title="接收模式来自启动配置；修改需重启，设置页尚未设计">
+                    <svg width="13" height="13" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                      <path d="M9 2.5v7m0 0 2.6-2.6M9 9.5 6.4 6.9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                      <path d="M3.2 11.8v1.4a1.6 1.6 0 0 0 1.6 1.6h8.4a1.6 1.6 0 0 0 1.6-1.6v-1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                    </svg>
+                    接收：<b>每次询问</b>
+                  </span>
+                </div>
+              </header>
+
+              <div class="ls-reviewbar is-inset">
+                <span class="ls-tag"><b>Master-Detail</b><span>主从布局，页面级</span></span>
+              </div>
+
+              <div class="ls-body">
+                <aside class="ls-rail" aria-labelledby="railTitle">
+                  <p class="ls-tag"><b>List View</b><span>列表，集合级</span></p>
+                  <div class="ls-rail-head">
+                    <h2 id="railTitle">附近的设备</h2>
+                    <span class="ls-count" aria-label="3 台设备">3 台</span>
+                  </div>
+
+                  <ul class="ls-devices" id="deviceList" role="list">
+                    <li>
+                      <button type="button" class="ls-device" aria-pressed="true"
+                        data-name="Studio-PC" data-addr="192.168.1.77" data-trusted="true"
+                        data-type="desktop">
+                        <span class="ls-avatar" aria-hidden="true">
+                          <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
+                            <rect x="2.2" y="3.2" width="13.6" height="9" rx="1.6" stroke="currentColor" stroke-width="1.3"/>
+                            <path d="M6.4 15.2h5.2M9 12.4v2.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+                          </svg>
+                        </span>
+                        <span>
+                          <span class="ls-dev-name">Studio-PC</span>
+                          <span class="ls-dev-meta"><span class="ls-ip">192.168.1.77</span><span class="ls-trust is-https">已验证</span></span>
+                        </span>
+                        <span class="ls-dev-time">刚刚</span>
+                      </button>
+                    </li>
+                    <li>
+                      <button type="button" class="ls-device" aria-pressed="false"
+                        data-name="Peer Alias" data-addr="192.168.1.42" data-trusted="true"
+                        data-type="laptop">
+                        <span class="ls-avatar" aria-hidden="true">
+                          <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
+                            <rect x="3" y="3.2" width="12" height="8.2" rx="1.4" stroke="currentColor" stroke-width="1.3"/>
+                            <path d="M1.6 14.4h14.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+                          </svg>
+                        </span>
+                        <span>
+                          <span class="ls-dev-name">Peer Alias</span>
+                          <span class="ls-dev-meta"><span class="ls-ip">192.168.1.42</span><span class="ls-trust is-https">已验证</span></span>
+                        </span>
+                        <span class="ls-dev-time">8 秒前</span>
+                      </button>
+                    </li>
+                    <li>
+                      <button type="button" class="ls-device" aria-pressed="false"
+                        data-name="Android 手机" data-addr="192.168.1.23" data-trusted="false"
+                        data-type="phone">
+                        <span class="ls-avatar" aria-hidden="true">
+                          <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
+                            <rect x="5.2" y="1.8" width="7.6" height="14.4" rx="1.8" stroke="currentColor" stroke-width="1.3"/>
+                            <path d="M8.1 13.9h1.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+                          </svg>
+                        </span>
+                        <span>
+                          <span class="ls-dev-name">Android 手机</span>
+                          <span class="ls-dev-meta"><span class="ls-ip">192.168.1.23</span><span class="ls-trust is-http">未加密</span></span>
+                        </span>
+                        <span class="ls-dev-time">21 秒前</span>
+                      </button>
+                    </li>
+                  </ul>
+
+                  <div class="ls-rail-foot">
+                    <span class="ls-live"><i aria-hidden="true"></i>正在发现设备</span>
+                  </div>
+                </aside>
+
+                <section class="ls-work" id="workArea" aria-labelledby="peerName">
+                  <header class="ls-peer">
+                    <span class="ls-avatar" id="peerAvatar" aria-hidden="true">
+                      <svg width="17" height="17" viewBox="0 0 18 18" fill="none">
+                        <rect x="2.2" y="3.2" width="13.6" height="9" rx="1.6" stroke="currentColor" stroke-width="1.3"/>
+                        <path d="M6.4 15.2h5.2M9 12.4v2.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+                      </svg>
+                    </span>
+                    <div class="ls-peer-id">
+                      <h2 id="peerName">Studio-PC</h2>
+                      <p class="ls-peer-meta">
+                        <span class="ls-addr" id="peerAddr">192.168.1.77</span>
+                        <span class="ls-trust is-https" id="peerTrust">已验证</span>
+                      </p>
+                    </div>
+                  </header>
+
+                  <div class="ls-http-warning" id="httpWarn" hidden>
+                    <svg width="14" height="14" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                      <path d="M9 2.4 16 15H2L9 2.4Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
+                      <path d="M9 7v3.4M9 12.7v.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                    </svg>
+                    <span>此设备未启用加密，传输时无法验证对方身份。</span>
+                  </div>
+
+                  <div class="ls-workbody">
+                    <button type="button" class="ls-drop" id="dropZone">
+                      <span class="ls-drop-icon" aria-hidden="true">
+                        <svg width="17" height="17" viewBox="0 0 18 18" fill="none">
+                          <path d="M9 2.6v7.2m0 0 2.7-2.7M9 9.8 6.3 7.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                          <path d="M3.1 11.6v1.6a1.7 1.7 0 0 0 1.7 1.7h8.4a1.7 1.7 0 0 0 1.7-1.7v-1.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                        </svg>
+                      </span>
+                      <span class="ls-drop-title">把文件拖到这里</span>
+                      <span class="ls-drop-sub" id="dropHint">或点击 <span class="ls-link">选择文件</span></span>
+                    </button>
+                    <input type="file" id="fileInput" multiple hidden>
+
+                    <section class="ls-queue" id="queueSection" aria-labelledby="queueTitle">
+                      <p class="ls-tag"><b>List View</b><span>列表，集合级</span></p>
+                      <div class="ls-queue-head">
+                        <h3 id="queueTitle">待发送</h3>
+                        <button type="button" class="ls-clear" id="clearBtn">清空</button>
+                      </div>
+                      <ul class="ls-files" id="fileList"></ul>
+                    </section>
+                  </div>
+
+                  <footer class="ls-actions">
+                    <div class="ls-summary">
+                      <span class="ls-summary-text" id="summaryText">2 个文件，5.8 MB</span>
+                      <span class="ls-progress" id="overallBar" hidden><span id="overallFill"></span></span>
+                    </div>
+                    <div class="ls-action-buttons">
+                      <button type="button" class="ls-btn" id="cancelBtn" hidden>取消发送</button>
+                      <button type="button" class="ls-btn is-primary" id="sendBtn">
+                        <svg width="14" height="14" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                          <path d="m2.8 9 12.1-6-4.4 12-2.6-4.4L2.8 9Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+                        </svg>
+                        <span class="ls-send-label">发送到 <span id="sendTo">Studio-PC</span></span>
+                      </button>
+                    </div>
+                  </footer>
+
+                  <div class="ls-toast" id="toast" role="status" aria-live="polite" hidden></div>
+                </section>
+              </div>
+            </div>
+
+            <!-- ============ 接收请求状态 ============ -->
+            <section class="ls-states" aria-labelledby="receiveStateTitle">
+              <p class="ls-tag"><b>Floating / Centered Card</b><span>居中卡片，页面级</span></p>
+              <div class="ls-stage">
+                <div class="ls-rc" id="receiveCard" role="dialog" aria-labelledby="receiveStateTitle">
+                  <h2 class="template-sr-only" id="receiveStateTitle">收到文件请求</h2>
+
+                  <div class="ls-rc-view" data-view="offer">
+                    <div class="ls-rc-head">
+                      <span class="ls-rc-icon" aria-hidden="true">
+                        <svg width="17" height="17" viewBox="0 0 18 18" fill="none">
+                          <path d="M9 2.4v6.8m0 0 2.5-2.5M9 9.2 6.5 6.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                          <path d="M3 11.3v1.7A1.6 1.6 0 0 0 4.6 14.6h8.8a1.6 1.6 0 0 0 1.6-1.6v-1.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                        </svg>
+                      </span>
+                      <div>
+                        <h3>收到文件请求</h3>
+                        <p>来自 <b>Studio-PC</b></p>
+                      </div>
+                    </div>
+
+                    <div class="ls-rc-trust">
+                      <svg width="13" height="13" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                        <path d="M9 2.1 14.2 4v4.1c0 3-2.1 5.3-5.2 6.8-3.1-1.5-5.2-3.8-5.2-6.8V4L9 2.1Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
+                        <path d="m6.7 8.9 1.7 1.7 3-3.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+                      </svg>
+                      发送方证书已验证
+                    </div>
+
+                    <div class="ls-rc-files">
+                      <div class="ls-rc-file">
+                        <span class="ls-ftype" aria-hidden="true">FIG</span>
+                        <span class="ls-rc-file-name">产品原型-v3.fig</span>
+                        <span class="ls-rc-file-size">18.4 MB</span>
+                      </div>
+                      <div class="ls-rc-file">
+                        <span class="ls-ftype" aria-hidden="true">PDF</span>
+                        <span class="ls-rc-file-name">首页设计稿.pdf</span>
+                        <span class="ls-rc-file-size">8.7 MB</span>
+                      </div>
+                      <div class="ls-rc-file">
+                        <span class="ls-ftype" aria-hidden="true">ZIP</span>
+                        <span class="ls-rc-file-name">评审记录.zip</span>
+                        <span class="ls-rc-file-size">1.5 MB</span>
+                      </div>
+                    </div>
+
+                    <div class="ls-rc-total"><span>3 个文件</span><b>28.6 MB</b></div>
+
+                    <div class="ls-rc-dest">
+                      <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                        <path d="M2.2 5.4c0-.8.6-1.4 1.4-1.4h3.1l1.5 1.6h6.2c.8 0 1.4.6 1.4 1.4v6.2c0 .8-.6 1.4-1.4 1.4H3.6c-.8 0-1.4-.6-1.4-1.4V5.4Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
+                      </svg>
+                      <span>
+                        <span>保存到</span>
+                        <code>Downloads\localsend</code>
+                      </span>
+                    </div>
+
+                    <div class="ls-rc-actions">
+                      <button type="button" class="ls-btn" id="rejectBtn">拒绝</button>
+                      <button type="button" class="ls-btn is-primary" id="acceptBtn">接受</button>
+                    </div>
+                  </div>
+
+                  <div class="ls-rc-view" data-view="receiving" hidden>
+                    <div class="ls-rc-head">
+                      <span class="ls-rc-icon" aria-hidden="true">
+                        <svg width="17" height="17" viewBox="0 0 18 18" fill="none">
+                          <path d="M9 2.4v6.8m0 0 2.5-2.5M9 9.2 6.5 6.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                          <path d="M3 11.3v1.7A1.6 1.6 0 0 0 4.6 14.6h8.8a1.6 1.6 0 0 0 1.6-1.6v-1.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                        </svg>
+                      </span>
+                      <div>
+                        <h3>正在接收</h3>
+                        <p>来自 <b>Studio-PC</b></p>
+                      </div>
+                      <span class="ls-rc-count" id="rcStep">1 / 3</span>
+                    </div>
+
+                    <div class="ls-rc-overall">
+                      <div class="ls-rc-bar" aria-hidden="true"><span id="rcBar"></span></div>
+                      <span class="ls-rc-pct" id="rcPct">0%</span>
+                    </div>
+
+                    <div class="ls-rc-files">
+                      <div class="ls-rc-file" id="rcf0">
+                        <span class="ls-ftype" aria-hidden="true">FIG</span>
+                        <div class="ls-rc-file-main">
+                          <div class="ls-rc-file-name">产品原型-v3.fig</div>
+                          <div class="ls-rc-bar" aria-hidden="true"><span></span></div>
+                        </div>
+                        <span class="ls-rc-state">等待</span>
+                      </div>
+                      <div class="ls-rc-file" id="rcf1">
+                        <span class="ls-ftype" aria-hidden="true">PDF</span>
+                        <div class="ls-rc-file-main">
+                          <div class="ls-rc-file-name">首页设计稿.pdf</div>
+                          <div class="ls-rc-bar" aria-hidden="true"><span></span></div>
+                        </div>
+                        <span class="ls-rc-state">等待</span>
+                      </div>
+                      <div class="ls-rc-file" id="rcf2">
+                        <span class="ls-ftype" aria-hidden="true">ZIP</span>
+                        <div class="ls-rc-file-main">
+                          <div class="ls-rc-file-name">评审记录.zip</div>
+                          <div class="ls-rc-bar" aria-hidden="true"><span></span></div>
+                        </div>
+                        <span class="ls-rc-state">等待</span>
+                      </div>
+                    </div>
+
+                    <div class="ls-rc-actions">
+                      <button type="button" class="ls-btn" id="rcCancel">取消接收</button>
+                    </div>
+                  </div>
+
+                  <div class="ls-rc-view" data-view="result" hidden>
+                    <div class="ls-rc-result">
+                      <span class="ls-rc-result-icon" id="rcResultIcon" aria-hidden="true">✓</span>
+                      <h3 id="rcResultTitle">接收完成</h3>
+                      <p id="rcResultText"></p>
+                    </div>
+                    <div class="ls-rc-actions">
+                      <button type="button" class="ls-btn is-primary" id="rcClose">关闭</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 说明栏 ============ -->
+      <aside class="template-notes" aria-labelledby="template-notes-title">
+        <div class="template-notes-head">
+          <h2 id="template-notes-title">页面说明</h2>
+          <p class="template-notes-sub">按页面顺序排列；布局名与画布标签一一对应</p>
+        </div>
+
+        <div class="template-notes-list">
+          <section class="template-note">
+            <h3>页面目标</h3>
+            <p>给同一局域网内的桌面用户：打开软件就能看到附近设备，选择一台，拖入文件发过去；对方发来文件时，在首页之上确认接收。首页只承担发现、发送和接收授权三件事，不承担历史记录、账户、设置中心或跨网络传输。</p>
+            <p>范围对应路线图的阶段 2 桌面 MVP，不表示设备列表、发送或接收界面已经实现。</p>
+          </section>
+
+          <section class="template-note">
+            <h3>布局总览</h3>
+            <p>本页只使用五种区域关系；同一名称出现在画布标签、本节与该区域说明中。</p>
+            <table class="template-layout-overview">
+              <caption class="template-sr-only">区域与布局名对照</caption>
+              <thead>
+                <tr><th scope="col">区域</th><th scope="col">布局名，层级</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">应用外壳</th><td><b>Top-nav + Content</b><span>顶部导航，页面级</span></td></tr>
+                <tr><th scope="row">设备与发送主区</th><td><b>Master-Detail</b><span>主从布局，页面级</span></td></tr>
+                <tr><th scope="row">附近设备</th><td><b>List View</b><span>列表，集合级</span></td></tr>
+                <tr><th scope="row">待发送文件</th><td><b>List View</b><span>列表，集合级</span></td></tr>
+                <tr><th scope="row">接收请求</th><td><b>Floating / Centered Card</b><span>居中卡片，页面级</span></td></tr>
+              </tbody>
+            </table>
+          </section>
+
+          <section class="template-note">
+            <h3>应用外壳</h3>
+            <p class="template-note-layout"><span>布局</span> <span>Top-nav + Content，顶部导航，页面级</span></p>
+            <p>顶部只放产品标识、本机 alias 和接收状态。没有侧边导航，因为阶段 2 只有首页一个目的地，设置页尚未设计。设备列表是内容，不是导航，放进主区。</p>
+            <p>接收状态是只读文字，不带下拉箭头：接收模式来自启动配置，当前没有运行时切换接口。不要做一个看起来能改、实际不能改的开关。设计稿展示的是已配置接收目录、模式为“每次询问”的状态；首次启动接收默认关闭，该位置应显示关闭，也不会出现接收浮层。</p>
+          </section>
+
+          <section class="template-note">
+            <h3>设备与发送主区</h3>
+            <p class="template-note-layout"><span>布局</span> <span>Master-Detail，主从布局，页面级</span></p>
+            <p>左侧设备列表是主列表，右侧是选中设备的发送工作区。没有采用设备卡片网格，因为发送是连续任务：选设备、选文件、看进度，右栏在选文件期间必须保持稳定；卡片会把这一步挤到另一个页面或对话框。</p>
+            <p>设备数量通常是个位数到几十台，列表比卡片更省空间，也更容易并排显示地址与信任状态。窄画布下改为上下堆叠，设备列表在上。</p>
+          </section>
+
+          <section class="template-note">
+            <h3>附近设备</h3>
+            <p class="template-note-layout"><span>布局</span> <span>List View，列表，集合级</span></p>
+            <p>每行：设备类型图标、alias、地址与“已验证/未加密”、最近发现时间；选中行用 indigo-5 底色，不加侧边色线。行内不放下拉菜单，避免误触。列表底部只保留发现状态。</p>
+            <p>核心在 2 分钟 TTL 后移除设备，所以列表不保留灰色的“离线”行；如果当前选中的设备被移除，右栏回到空状态并禁用发送。“已验证”只表示 register 已确认且指纹来自 TLS 证书，不表示传输一定可达。</p>
+          </section>
+
+          <section class="template-note">
+            <h3>待发送文件</h3>
+            <p class="template-note-layout"><span>布局</span> <span>List View，列表，集合级</span></p>
+            <p>拖放区在上，文件队列在下，操作条固定在右栏底部；没有文件时队列整段隐藏。队列显示文件名、大小、单项移除与总量；当前核心顺序上传，所以进度按文件显示，不做并发进度。选择 HTTP 设备时，拖放区上方出现未加密警示；首屏不显示证书指纹，避免把技术细节放到主任务上。</p>
+            <p>发送成功或失败后保留文件列表，便于重试；清空需要显式操作。取消后已完成的文件不会被描述成已删除。</p>
+          </section>
+
+          <section class="template-note">
+            <h3>接收请求</h3>
+            <p class="template-note-layout"><span>布局</span> <span>Floating / Centered Card，居中卡片，页面级</span></p>
+            <p>仅在 ask 模式、会话进入 offered 时出现。卡片显示发送方、文件清单、总量、保存目录和信任状态；必须显式接受或拒绝，点击遮罩不关闭。接受后才创建 Token 并开始写入；拒绝、取消、超时都不产生文件。</p>
+            <p>浮层是页面级覆盖层，不是独立页面；键盘焦点限制在卡片内，Esc 不代替接受或拒绝。设计稿中它单独占一块画布，便于看清内容；真实界面会覆盖在首页之上。</p>
+          </section>
+
+          <section class="template-note">
+            <h3>操作与状态</h3>
+            <p>发送：未选文件时主按钮禁用；选择或拖入文件后启用；发送中隐藏拖放区、清空与单项移除，禁用设备切换，显示逐文件进度和取消；成功、取消、失败都是终态，失败要指出具体文件名。接收：offered、接受、逐文件接收、取消、拒绝、失败、完成；接收关闭时不出现浮层。发现：无设备、发现异常、选中设备被移除都有独立空状态。</p>
+            <p>设计稿里的发送、接收、接受与拒绝是模拟流程，不触达真实网络或磁盘；关闭接收结果卡只是回到请求态，方便重复查看。真实实现以 <code>Sessions()</code> 快照为权威，不用事件累积第二份状态。</p>
+          </section>
+
+          <section class="template-note">
+            <h3>布局适配</h3>
+            <p>目标窗口 1000×680，最小 860×560；左栏 292px，右栏自适应。画布窄于 46rem 时上下堆叠，设备列表变成两列网格，操作条保持可见；窄于 34rem 时隐藏本机状态，保留接收状态。</p>
+            <p>桌面窗口不设计手机布局；窄容器里的退化只用于设计评审，不代表移动端产品。设计稿按画布宽度断点，不按浏览器视口，因为画布只是真实窗口的近似。</p>
+          </section>
+
+          <section class="template-note">
+            <h3>视觉与文案规则</h3>
+            <p>产品界面只使用 12、13、15 三种字号，最小 12；层级靠字重和颜色，不靠更小的字。边框统一 0.5px；圆角只用 8、6、4 三档；不使用装饰性阴影，也不在卡片左侧加色线。</p>
+            <p>颜色使用 Radix Colors 的语义步阶：slate 负责背景、文字和边框；indigo 负责强调、选中和焦点；green、amber、red 只表达状态。实底用 step 9，悬停用 step 10，正文用 step 11/12，边框用 step 6/7。</p>
+            <p>文案直接说结果，不写解释性副标题，不用中点做分隔。动画只保留进度的 250ms ease-out，其余交互不做过渡。</p>
+          </section>
+
+          <section class="template-note">
+            <h3>确认事项</h3>
+            <p><strong>已确认：</strong>用户委托本次首页设计；阶段 2 范围是设备列表、文件选择、接收确认、进度、取消和错误提示；接收默认关闭，ask 模式逐次确认；无 PIN、部分接受、并行上传、断点续传、目录递归；UI 只读 app 的命令与事件。布局选择也按委托采用：Top-nav + Content、Master-Detail、两个 List View、居中卡片。</p>
+            <p><strong>建议（可改）：</strong>默认选中最近发现的设备；发送后保留文件；不显示 offer 倒计时；窗口 1000×680、最小 860×560；浅色，Radix slate 中性色加 indigo 强调色。</p>
+            <p><strong>待定：</strong>产品名是否用“LocalSend Go”；MyGo 用 native ui 还是 webview；设置页与 alias、接收目录、接收模式的入口；深色模式；托盘与历史（阶段 3）；首页是否提供显式 URL 发送入口。</p>
+          </section>
+        </div>
+      </aside>
+    </div>
+
+    <!-- ============ 实现交接 ============ -->
+    <section class="template-handoff" aria-labelledby="implementation-prompt-title">
+      <div class="template-handoff-panel">
+        <header class="template-handoff-head">
+          <div>
+            <p class="template-handoff-kicker">Implementation handoff</p>
+            <h2 id="implementation-prompt-title">Agent 实现提示词</h2>
+            <p class="template-handoff-sub">整段选择并复制给编码 Agent；内容与上方设计、说明和状态一致。</p>
+          </div>
+          <p class="template-handoff-target">目标平台与技术栈：MyGo（Go）Windows 桌面应用；native ui 或 webview 模式待定</p>
+        </header>
+
+        <div class="template-handoff-body">
+          <div class="template-handoff-guide">
+            <h3>状态如何使用</h3>
+            <p>实现要求、建议和未决事项不能混写。</p>
+            <dl>
+              <dt>已确认</dt>
+              <dd>可以直接实施并写入验收标准。</dd>
+              <dt>Agent 建议</dt>
+              <dd>保留推荐理由，用户确认前不是硬性要求。</dd>
+              <dt>待定</dt>
+              <dd>明确影响，只阻塞依赖该决定的工作。</dd>
+            </dl>
+            <p>设计稿的布局标签、模拟发送与模拟接收只用于评审，不进入产品代码。</p>
+          </div>
+
+          <pre class="template-prompt" tabindex="0" aria-label="可复制的 Agent 实现提示词"><code>你是负责在 localsend-go 仓库中实现桌面首页的编码 Agent。先阅读 AGENTS.md、README.md、docs/architecture.md、docs/transfer.md、docs/send.md、docs/roadmap.md，以及 internal/app 对外暴露的命令与事件；再按本提示词实现。不要重新决定已确认内容，也不要把建议或待定项当成确定要求。
+
+## 目标平台与技术栈
+- 目标平台：Windows 11 桌面应用，阶段 2 桌面 MVP 原型；Go 1.27.3；不发布安装包。
+- 框架：MyGo（mygo.run）。native ui（package ui）与 webview 前端两种模式尚未验证或决定；本 HTML 只是设计意图，不是生产技术选型，不得据此默认 Web。
+- 选定模式后沿用 MyGo 模板、窗口与 IPC 能力；不引入新的前端框架、组件库、Web 状态管理库或事件总线。
+- 无论哪种模式，UI 只通过 internal/app 的命令与事件工作：app.Devices、app.Events、app.Send、app.ReceiveEvents、app.Sessions、app.AcceptTransfer、app.RejectTransfer、app.CancelReceive、app.Info、app.Port。不要 import internal/discovery、internal/transfer 或 internal/protocol。
+
+## 决策状态
+### 已确认
+- 首页承担三件事：发现附近设备、向选中设备发送文件、在 ask 模式下确认接收请求。对应 roadmap 阶段 2 范围。
+- 页面外壳 Top-nav + Content；主内容 Master-Detail；附近设备与待发送文件均使用 List View；接收请求使用 Floating / Centered Card。用户已委托本次布局选择。
+- 顶部栏显示产品标识、本机 alias、接收模式只读状态。首屏不显示证书指纹。接收模式三档语义为 ask、auto、deny，默认关闭；修改入口不在首页，本次不实现运行时切换。
+- UI 不持有业务状态；设备列表来自 app.Devices 并用 app.Events 校正；接收以 app.Sessions 快照为权威，事件丢失或 UI 重连后必须重新读取；发送使用 app.Send 的同步事件。
+- 失败、取消、拒绝是终态；迟到的进度不得把终态改回进行中。
+- 接收请求仅在 offered 状态出现，必须显式接受或拒绝；点击遮罩不关闭，不自动接受。接受后显示接收进度与取消；取消调用 app.CancelReceive。
+- 设备信任状态只用“已验证/未加密”和颜色表达；只有 register 已确认且指纹来自 TLS 证书时才显示“已验证”，它不证明传输可用。HTTP 设备必须显示“未加密”警示，不得写成安全。
+- 接收浮层的信任行随发送方协议变化：HTTPS 自签名校验通过才显示绿色的“发送方证书已验证”；HTTP 发送方必须显示未加密警示，不得复用绿色样式。
+- 发送目标以 fingerprint 加 addresses 构造，不以 alias 作为唯一键；同名设备不得误发。
+- 浅色、中文界面；设计令牌见“技术与平台约束”。
+### Agent 建议（尚未确认）
+- 默认选中最近发现且有可用地址的设备；无设备时右栏显示空状态，禁用发送。
+- 发送完成或失败后保留文件列表，便于重试；清空需要显式操作。
+- 接收浮层显示保存目录与总量，不显示倒计时；offer 超时默认 30 秒但可配置，倒计时会误导。
+- 默认窗口 1000×680，最小 860×560；左栏 292px；画布窄于 46rem 时上下堆叠。
+- 设备按 LastSeen 倒序；阶段 2 不提供搜索、手动刷新或历史记录。
+### 待定（不要自行补成产品决定）
+- 产品名是否继续使用 LocalSend Go；需要避免与官方 LocalSend 混淆。
+- MyGo native ui 还是 webview 前端；窗口默认与最小尺寸。
+- 设置页面的范围与入口：alias、接收目录、端口、接收模式的持久化位置。
+- 深色模式、托盘与后台生命周期（阶段 3）、传输历史。
+- 首页是否提供显式 URL 发送入口（CLI 已支持，但首页设计未包含）。
+
+## 实现范围
+在现有仓库中新增桌面首页（cmd/desktop 或 MyGo 模板约定入口）及连接 internal/app 的适配层；实现本设计展示的首页、发送流程和接收确认。不得修改协议、传输、安全或接收授权默认值；不得改动 CLI 参数语义。若缺少桌面入口，先按 roadmap 验证 MyGo 的窗口、事件订阅、文件选择和进度更新能力，再实现；验证失败时报告阻塞，不要用 Web 或假数据冒充完成。
+
+## 组件职责
+- 应用外壳：窗口、顶部栏、本机身份与接收状态；不承担业务状态。
+- 设备列表：呈现 app.Devices 的别名、地址、协议信任、最近发现时间；选中项驱动右栏；处理 removed 后的回退。
+- 发送工作区：设备摘要、拖放或选择文件、待发送队列、发送按钮、逐文件进度、取消与结果提示；负责向 app.Send 提交 Target 与路径。
+- 接收确认浮层：呈现 offered 会话、文件清单、总量、保存目录与信任状态；接受、拒绝、取消命令；不直接写文件。
+- 不要把每个视觉区域都强行做成独立组件；按目标框架的自然边界拆分。
+
+## 布局与交互
+- 应用外壳：Top-nav + Content，顶部导航，页面级。窗口内 56px 顶部栏加主内容；顶部栏左侧品牌，右侧本机与接收状态。无侧边导航。
+- 主内容：Master-Detail，主从布局，页面级。左栏 292px 设备列表，右栏发送工作区；画布窄于 46rem 时上下堆叠，设备列表变为两列网格。
+- 附近设备：List View，列表，集合级。每行：设备类型图标、alias、地址与“已验证/未加密”、最近发现时间；选中项用 indigo-5 底色和 indigo-7 边框，不加侧边色线；点击切换右栏。列表底部显示发现状态。
+- 待发送文件：List View，列表，集合级。拖放区在上，队列在下，底部固定操作条；每行文件名、大小、移除；总量与主按钮在操作条。发送中隐藏拖放区和清空，禁用设备切换；显示逐文件进度和取消。
+- 接收请求：Floating / Centered Card，居中卡片，页面级。覆盖首页，显示发送方、文件、总量、保存目录、信任状态与接受或拒绝；不因点击遮罩关闭；键盘焦点限制在卡片内，Esc 不代替接受或拒绝。
+- 设计稿中的布局标签只用于评审，不得出现在产品界面。
+
+## 关键状态
+- 发现：设备列表为空、发现服务异常、设备被移除、选中设备被移除。
+- 发送：未选文件（禁用）、就绪、计算校验与预检（可显示“准备中”）、逐文件上传、取消、部分文件失败、全部成功、HTTP 目标警示。
+- 接收：offered、接受中、逐文件接收、取消、拒绝、失败、完成；接收关闭时不出现浮层。
+- 会话快照与事件不一致时，以 app.Sessions 重新校正；不要用事件累积出第二份状态。
+- 空与错误状态使用可读文本和下一步动作，不只放图标；错误不得只写“失败”。
+
+## 技术与平台约束
+- 颜色使用 Radix Colors 浅色 12 步：slate 负责背景、文字和边框；indigo 负责强调、选中和焦点；green、amber、red 只表达状态。实底用 step 9，悬停用 step 10，正文用 step 11 或 12，边框用 step 6 或 7。不要另造品牌色。
+- 字体：系统 UI 字体（Segoe UI Variable 或系统栈）；地址和路径用等宽字体。产品界面只使用 12、13、15 三种字号，最小 12；层级靠字重和颜色，不靠更小的字。
+- 圆角只用三档：窗口、卡片和拖放区 8px，按钮、列表行和目的地框 6px，文件类型块和头像 4px。不要新增胶囊或随意圆角。
+- 所有边框和分隔线使用 0.5px；不使用装饰性阴影，也不在卡片左侧加色线。深色阶段背景用 slate-12，卡片用白色。
+- 间距：页面 20px，卡片 20px，控件组 8 到 12px；操作条固定在右栏底部。
+- 交互目标不小于 32px 高；键盘可见焦点环（indigo-8）；按钮有可访问名称；文件名与 alias 过长时截断并提供完整文本。
+- 文案直接说结果，不写解释性副标题，不用中点做分隔；不显示证书指纹和监听端口，技术细节留给详情或诊断。
+- 动画只保留进度条的 250ms ease-out；悬停、选中和弹层不做过渡。尊重 reduced motion。
+- 不新增依赖；不持久化设备表；不把监听端口、指纹或路径写进日志之外的持久存储。
+- 设计稿是 HTML 近似，不证明 MyGo 原生渲染、窗口行为或拖放能力。
+
+## 非目标
+- 不实现 PIN、部分接受、并行上传、断点续传、目录递归、文本消息。
+- 不实现历史记录、收藏设备、搜索、手动刷新、托盘、自动更新、安装包。
+- 不新增设置页；不实现运行时切换接收模式；不改接收默认关闭。
+- 不重设计 CLI；不引入跨平台宣称；本次不验证 Linux 或 macOS 运行时。
+- 不把设计稿的模拟发送、模拟接收或计时器带入生产代码。
+
+## 验收标准
+1. 首页在 1000×680 窗口中呈现顶部栏、设备列表、发送工作区；最小 860×560 不出现横向溢出；长 alias 与长文件名截断。
+2. 设备列表来自 app.Devices 并由 app.Events 更新；选中项切换右栏；设备移除后不保留可发送目标。
+3. 无文件时发送禁用；选择文件后可用；发送按顺序显示每文件进度；取消后恢复就绪并提示；失败显示具体文件名与错误，已完成文件不被描述为已删除。
+4. ask 模式下 offered 显示浮层；接受与拒绝分别调用 app.AcceptTransfer 与 app.RejectTransfer；接收进度来自 app.ReceiveEvents 或 Sessions；取消调用 app.CancelReceive；关闭接收时不出现浮层。
+5. HTTP 设备在发送前显示“未加密”警示；“已验证”仅在 Confirmed 且 FingerprintVerified 时出现，文案不承诺传输成功。
+6. 键盘可完成设备选择、文件选择、发送与接收决策；焦点可见；浮层打开时背景不可操作。
+7. 空列表、发现失败、选中设备被移除、接收关闭均有明确状态，不只显示空白。
+8. 不出现历史、PIN、并行、断点续传或设置入口；不把评审标签带进界面。
+9. 产品区域只出现 12、13、15 三种字号；边框 0.5px；无装饰阴影和侧边色线；颜色来自 Radix slate、indigo、green、amber、red；文案不含中点分隔符，也没有解释性副标题。
+
+## 执行要求
+- 先确认现有代码能提供哪些读模型；缺失的 app 级接口先在 app 边界补最小读取方法，不把内部类型泄漏到 UI。
+- 只把“已确认”作为要求；建议在用户确认前保持可选；待定事项不得自行补全。
+- 按目标平台验证实际窗口与交互，不只依据 HTML；无法验证时明确报告。
+- 完成后报告新增或修改文件、实际检查、与设计稿的差异和仍未解决的问题。</code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var $ = function (s, root) { return (root || document).querySelector(s); };
+      var $$ = function (s, root) { return Array.prototype.slice.call((root || document).querySelectorAll(s)); };
+      var MIB = 1048576;
+      var KIB = 1024;
+
+      function sleep(ms) {
+        return new Promise(function (resolve) { setTimeout(resolve, ms); });
+      }
+
+      function fmtSize(bytes) {
+        if (bytes >= MIB) return (bytes / MIB).toFixed(1) + ' MB';
+        if (bytes >= KIB) return Math.max(1, Math.round(bytes / KIB)) + ' KB';
+        return bytes + ' B';
+      }
+
+      function extOf(name) {
+        var dot = name.lastIndexOf('.');
+        return dot === -1 ? '' : name.slice(dot + 1).toLowerCase();
+      }
+
+      var TYPE_LABEL = {
+        pdf: 'PDF', png: 'PNG', jpg: 'JPG', jpeg: 'JPG',
+        fig: 'FIG', zip: 'ZIP', txt: 'TXT', bin: 'BIN'
+      };
+      /* ---------------- 发送 ---------------- */
+      var work = $('#workArea');
+      var dropZone = $('#dropZone');
+      var fileInput = $('#fileInput');
+      var fileList = $('#fileList');
+      var clearBtn = $('#clearBtn');
+      var queueSection = $('#queueSection');
+      var summaryText = $('#summaryText');
+      var overallBar = $('#overallBar');
+      var overallFill = $('#overallFill');
+      var sendBtn = $('#sendBtn');
+      var cancelBtn = $('#cancelBtn');
+      var sendTo = $('#sendTo');
+      var toastEl = $('#toast');
+      var deviceButtons = $$('.ls-device');
+
+      var files = [
+        { name: 'Q4-设计评审.pdf', size: 4.2 * MIB },
+        { name: '界面截图-首页.png', size: 1.6 * MIB }
+      ];
+      var selected = {
+        name: 'Studio-PC',
+        addr: '192.168.1.77',
+        trusted: true,
+        type: 'desktop'
+      };
+      var sending = false;
+      var sendGen = 0;
+      var toastTimer = 0;
+
+      var ICONS = {
+        desktop: '<svg width="17" height="17" viewBox="0 0 18 18" fill="none"><rect x="2.2" y="3.2" width="13.6" height="9" rx="1.6" stroke="currentColor" stroke-width="1.3"/><path d="M6.4 15.2h5.2M9 12.4v2.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+        laptop: '<svg width="17" height="17" viewBox="0 0 18 18" fill="none"><rect x="3" y="3.2" width="12" height="8.2" rx="1.4" stroke="currentColor" stroke-width="1.3"/><path d="M1.6 14.4h14.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+        phone: '<svg width="17" height="17" viewBox="0 0 18 18" fill="none"><rect x="5.2" y="1.8" width="7.6" height="14.4" rx="1.8" stroke="currentColor" stroke-width="1.3"/><path d="M8.1 13.9h1.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>'
+      };
+      function totalSize() {
+        return files.reduce(function (sum, f) { return sum + f.size; }, 0);
+      }
+
+      function makeFileRow(file, index) {
+        var li = document.createElement('li');
+        li.className = 'ls-file';
+        li.innerHTML =
+          '<span class="ls-ftype" aria-hidden="true"></span>' +
+          '<span class="ls-file-main">' +
+            '<span class="ls-file-name"></span>' +
+            '<span class="ls-file-meta"><span class="ls-file-size"></span></span>' +
+            '<span class="ls-file-bar" aria-hidden="true"><span></span></span>' +
+          '</span>' +
+          '<span class="ls-file-pct" aria-hidden="true"></span>' +
+          '<button type="button" class="ls-remove" aria-label="">×</button>';
+
+        var ext = extOf(file.name);
+        var type = li.querySelector('.ls-ftype');
+        type.textContent = TYPE_LABEL[ext] || (ext ? ext.slice(0, 3).toUpperCase() : 'FILE');
+
+        var nameEl = li.querySelector('.ls-file-name');
+        nameEl.textContent = file.name;
+        nameEl.title = file.name;
+        li.querySelector('.ls-file-size').textContent = fmtSize(file.size);
+
+        var remove = li.querySelector('.ls-remove');
+        remove.setAttribute('aria-label', '移除 ' + file.name);
+        remove.addEventListener('click', function () {
+          if (sending) return;
+          files.splice(index, 1);
+          renderFiles();
+        });
+        return li;
+      }
+
+      function renderFiles() {
+        fileList.textContent = '';
+        files.forEach(function (file, index) {
+          fileList.appendChild(makeFileRow(file, index));
+        });
+
+        var count = files.length;
+        var total = totalSize();
+        queueSection.hidden = count === 0;
+        clearBtn.hidden = count === 0;
+        sendBtn.disabled = sending || count === 0;
+        summaryText.textContent = count
+          ? count + ' 个文件，' + fmtSize(total)
+          : '未选择文件';
+        overallBar.hidden = !sending;
+        cancelBtn.hidden = !sending;
+        sendBtn.hidden = sending;
+        work.classList.toggle('is-sending', sending);
+        deviceButtons.forEach(function (b) { b.disabled = sending; });
+        dropZone.disabled = sending;
+      }
+
+      function clearToast() {
+        toastEl.hidden = true;
+        clearTimeout(toastTimer);
+      }
+
+      function showToast(message) {
+        toastEl.textContent = message;
+        toastEl.hidden = false;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { toastEl.hidden = true; }, 2800);
+      }
+
+      function addFiles(list) {
+        if (sending) return;
+        clearToast();
+        Array.prototype.forEach.call(list, function (f) {
+          files.push({ name: f.name, size: f.size });
+        });
+        renderFiles();
+      }
+
+      function applyDevice(button) {
+        if (sending) return;
+        var data = button.dataset;
+        selected = {
+          name: data.name,
+          addr: data.addr,
+          trusted: data.trusted === 'true',
+          type: data.type
+        };
+
+        deviceButtons.forEach(function (b) {
+          b.setAttribute('aria-pressed', b === button ? 'true' : 'false');
+        });
+
+        $('#peerName').textContent = selected.name;
+        $('#peerAddr').textContent = selected.addr;
+        sendTo.textContent = selected.name;
+        $('#peerAvatar').innerHTML = ICONS[selected.type] || ICONS.desktop;
+
+        clearToast();
+        var trust = $('#peerTrust');
+        trust.className = 'ls-trust ' + (selected.trusted ? 'is-https' : 'is-http');
+        trust.textContent = selected.trusted ? '已验证' : '未加密';
+        $('#httpWarn').hidden = selected.trusted;
+      }
+
+      deviceButtons.forEach(function (button) {
+        button.addEventListener('click', function () { applyDevice(button); });
+      });
+
+      dropZone.addEventListener('click', function () {
+        if (!sending) fileInput.click();
+      });
+      fileInput.addEventListener('change', function () {
+        addFiles(fileInput.files);
+        fileInput.value = '';
+      });
+
+      ['dragenter', 'dragover'].forEach(function (type) {
+        dropZone.addEventListener(type, function (e) {
+          e.preventDefault();
+          if (!sending) dropZone.classList.add('is-over');
+        });
+      });
+      ['dragleave', 'dragend'].forEach(function (type) {
+        dropZone.addEventListener(type, function () { dropZone.classList.remove('is-over'); });
+      });
+      dropZone.addEventListener('drop', function (e) {
+        e.preventDefault();
+        dropZone.classList.remove('is-over');
+        if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files);
+      });
+
+      clearBtn.addEventListener('click', function () {
+        if (sending) return;
+        clearToast();
+        files = [];
+        renderFiles();
+      });
+
+      function finishSend(ok) {
+        sending = false;
+        renderFiles();
+        overallFill.style.width = '0%';
+        if (ok) {
+          showToast('已发送 ' + files.length + ' 个文件到 ' + selected.name);
+        } else {
+          showToast('已取消发送');
+        }
+      }
+
+      function cancelSend() {
+        if (!sending) return;
+        sendGen++;
+        finishSend(false);
+      }
+
+      cancelBtn.addEventListener('click', cancelSend);
+
+      async function startSend() {
+        if (sending || files.length === 0) return;
+        sending = true;
+        clearToast();
+        var gen = ++sendGen;
+        renderFiles();
+        overallBar.hidden = false;
+        overallFill.style.width = '0%';
+        summaryText.textContent = '正在发送 1/' + files.length + '（0%）';
+
+        var total = totalSize();
+        var completed = 0;
+
+        for (var i = 0; i < files.length; i++) {
+          var row = fileList.children[i];
+          var bar = row.querySelector('.ls-file-bar span');
+          var pct = row.querySelector('.ls-file-pct');
+          row.classList.add('is-uploading');
+
+          for (var p = 0; p <= 100; p += 5) {
+            if (gen !== sendGen) return;
+            bar.style.width = p + '%';
+            pct.textContent = p + '%';
+            var done = completed + files[i].size * (p / 100);
+            var overall = total ? Math.round(done / total * 100) : 100;
+            summaryText.textContent = '正在发送 ' + (i + 1) + '/' + files.length + '（' + overall + '%）';
+            overallFill.style.width = overall + '%';
+            await sleep(26);
+          }
+
+          completed += files[i].size;
+          row.classList.remove('is-uploading');
+          row.classList.add('is-done');
+          pct.textContent = '完成';
+        }
+
+        if (gen !== sendGen) return;
+        finishSend(true);
+      }
+
+      sendBtn.addEventListener('click', startSend);
+
+      /* ---------------- 接收 ---------------- */
+      var receiveCard = $('#receiveCard');
+      var rcViews = $$('.ls-rc-view', receiveCard);
+      var rcStep = $('#rcStep');
+      var rcBar = $('#rcBar');
+      var rcPct = $('#rcPct');
+      var rcResultIcon = $('#rcResultIcon');
+      var rcResultTitle = $('#rcResultTitle');
+      var rcResultText = $('#rcResultText');
+      var recvFiles = [18.4 * MIB, 8.7 * MIB, 1.5 * MIB];
+      var recvTotal = recvFiles.reduce(function (a, b) { return a + b; }, 0);
+      var rcGen = 0;
+
+      function rcView(name) {
+        rcViews.forEach(function (view) {
+          view.hidden = view.dataset.view !== name;
+        });
+      }
+
+      function resetReceive() {
+        rcGen++;
+        rcView('offer');
+        rcBar.style.width = '0%';
+        rcPct.textContent = '0%';
+        rcStep.textContent = '1 / 3';
+        [0, 1, 2].forEach(function (i) {
+          var row = $('#rcf' + i);
+          row.querySelector('.ls-rc-bar span').style.width = '0%';
+          row.querySelector('.ls-rc-state').textContent = '等待';
+          row.querySelector('.ls-rc-state').style.color = '';
+        });
+      }
+
+      function rcResult(kind) {
+        rcGen++;
+        rcView('result');
+        rcResultIcon.className = 'ls-rc-result-icon';
+        if (kind === 'done') {
+          rcResultIcon.textContent = '✓';
+          rcResultTitle.textContent = '接收完成';
+          rcResultText.textContent = '3 个文件已保存到 Downloads\\localsend。';
+        } else if (kind === 'rejected') {
+          rcResultIcon.classList.add('is-warn');
+          rcResultIcon.textContent = '×';
+          rcResultTitle.textContent = '已拒绝';
+          rcResultText.textContent = '未写入任何文件。';
+        } else {
+          rcResultIcon.classList.add('is-warn');
+          rcResultIcon.textContent = '–';
+          rcResultTitle.textContent = '已取消接收';
+          rcResultText.textContent = '未完成的文件已清理。';
+        }
+      }
+
+      async function startReceive() {
+        var gen = ++rcGen;
+        rcView('receiving');
+        rcBar.style.width = '0%';
+        rcPct.textContent = '0%';
+        var completed = 0;
+
+        for (var i = 0; i < recvFiles.length; i++) {
+          if (gen !== rcGen) return;
+          rcStep.textContent = (i + 1) + ' / ' + recvFiles.length;
+          var row = $('#rcf' + i);
+          var bar = row.querySelector('.ls-rc-bar span');
+          var state = row.querySelector('.ls-rc-state');
+          state.textContent = '接收中';
+          state.style.color = 'var(--ls-accent)';
+
+          for (var p = 0; p <= 100; p += 4) {
+            if (gen !== rcGen) return;
+            bar.style.width = p + '%';
+            var done = completed + recvFiles[i] * (p / 100);
+            var overall = Math.round(done / recvTotal * 100);
+            rcBar.style.width = overall + '%';
+            rcPct.textContent = overall + '%';
+            await sleep(22);
+          }
+
+          completed += recvFiles[i];
+          state.textContent = '完成';
+          state.style.color = 'var(--ls-ok)';
+        }
+
+        if (gen !== rcGen) return;
+        rcResult('done');
+      }
+
+      $('#acceptBtn').addEventListener('click', startReceive);
+      $('#rejectBtn').addEventListener('click', function () { rcResult('rejected'); });
+      $('#rcCancel').addEventListener('click', function () { rcResult('cancelled'); });
+      $('#rcClose').addEventListener('click', resetReceive);
+
+      /* 初始化 */
+      renderFiles();
+      applyDevice(deviceButtons[0]);
+    })();
+  </script>
+</body>
+</html>

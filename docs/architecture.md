@@ -1,11 +1,11 @@
 # 架构说明
 
-**范围：** 当前 Go CLI 实现与 build-tagged MyGo native UI spike；正式桌面 UI 仍在计划中。  
+**范围：** 当前 Go CLI 实现与 build-tagged MyGo native 桌面 MVP 首页；产品化桌面 UI 仍在计划中。
 **读者：** 需要修改核心、接入 UI 或判断模块边界的人。
 
 ## 1. 结论
 
-程序是单进程应用。`internal/app` 是组合根，拥有 HTTP server、设备发现、文件接收和它们共享的生命周期；`internal/protocol/v2` 只定义 wire 类型和字段校验；`internal/security` 定义身份与 TLS 信任策略。未来的 UI 通过 `app` 暴露的命令和事件工作，不直接依赖发现、传输或协议包。
+程序是单进程应用。`internal/app` 是组合根，拥有 HTTP server、设备发现、文件接收和它们共享的生命周期；`internal/protocol/v2` 只定义 wire 类型和字段校验；`internal/security` 定义身份与 TLS 信任策略。桌面首页通过 `app` 暴露的命令和事件工作，不直接依赖发现、传输或协议包。
 
 当前没有传输抽象层、依赖注入框架或事件总线：标准库 `net/http`、`net` 和显式构造函数已经足够，新增抽象需要具体需求。
 
@@ -22,12 +22,13 @@ flowchart LR
   XFER --> PROTO
   DISC --> SEC
   XFER --> SEC
-  UI[cmd/desktop（mygo spike）] -. 命令与事件 .-> APP
+  UI[cmd/desktop（MyGo MVP）] -. 命令与事件 .-> APP
 ```
 
 | 包 | 职责 | 不负责 |
 | --- | --- | --- |
 | `cmd/cli` | 解析参数、启动 app、打印设备与发送事件 | 协议细节、会话生命周期 |
+| `cmd/desktop` | MyGo native 桌面首页；文件选择、设备列表、发送进度/取消、接收确认和设置 | 协议细节、传输状态持久化、直接依赖功能包 |
 | `internal/app` | 组合身份、监听端口、路由、启动与关停；对外提供发现、发送入口 | wire 校验、文件写入策略 |
 | `internal/discovery` | 组播 socket、公告、注册客户端与服务端、设备表和过期/Removed 事件 | 上传会话、文件落盘 |
 | `internal/transfer` | 接收会话、Token、临时文件、校验、清理；发送端目标预检与上传 | 发现、TLS 身份生成 |
@@ -87,9 +88,9 @@ flowchart LR
 
 ## 6. 当前边界
 
-- 没有正式桌面 UI；`cmd/desktop` 目前是 `mygo` build tag 下的能力 spike，`ui/mygo/` 仍是计划。
+- `cmd/desktop` 是 `mygo` build tag 下的 Windows 桌面首页 MVP；系统托盘、安装包、跨平台实机和正式产品化仍未实现。设置写入本地配置，需重启应用生效。
 - 没有持久化设备表、历史记录或收藏设备。
-- 没有 PIN、部分接受、断点续传、并行发送；接收 offer 事件已由 CLI 消费，进度事件仍未被 CLI 消费，UI 尚未实现。
+- 没有 PIN、部分接受、断点续传、并行发送；桌面首页已消费接收 offer 和发送进度事件，CLI 仍不消费进度事件。
 - 没有网络变化监听；切换 Wi-Fi、VPN 或休眠恢复后需要重启进程。
 - 官方 LocalSend 1.18.2 的核心互通已验证；PIN、官方错误注入、Linux/macOS 实机和跨 VLAN/VPN 仍未验证。
 

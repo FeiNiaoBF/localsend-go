@@ -121,6 +121,13 @@ go run ./cmd/cli send -h
 - Use commit subjects in the existing form `type(scope): summary`, for example `fix(discovery): ...` or `docs: ...`.
 - Review the complete diff before finishing; do not revert or rewrite changes you did not make.
 
+## CI
+
+- `.github/workflows/ci.yml` ignores `docs/**`, `design/**`, Markdown files, and `.gitignore`. Pure documentation or design changes do not run cloud CI.
+- Use `workflow_dispatch` when a documentation-only change still needs cloud validation.
+- If a non-core code tweak does not need cloud verification, add `[skip ci]` to the commit message. Do not use this for protocol, security, transfer, or discovery changes.
+- Before committing Go changes, run `gofmt`, `go vet ./...`, and `go test ./... -count=1` locally. Do not use cloud CI as a local debugging loop.
+
 ## Licensing
 
 - Preserve the project's Apache-2.0 notices in `LICENSE` and `COPYRIGHT`.

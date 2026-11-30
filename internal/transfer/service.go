@@ -40,7 +40,6 @@ var (
 	errClosed          = errors.New("transfer service is closed")
 	errSessionActive   = errors.New("sender already has an active session")
 	errTooManySessions = errors.New("too many active sessions")
-	errNotAccepting    = errors.New("transfer receive is disabled")
 
 	// ErrOfferNotFound means the session is absent or already terminal.
 	ErrOfferNotFound = errors.New("receive offer not found")

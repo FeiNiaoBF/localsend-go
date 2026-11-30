@@ -158,7 +158,16 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 本地已验证 `gofmt -l .`、`go vet ./...`、`go test ./... -count=1`（167 passed）、桌面配置测试（6 passed）、`go build -tags mygo ./cmd/desktop` 以及 Linux MyGo 交叉构建。Windows 本机 CGO 不可用，未在本机执行 `-race`；CI 的 Ubuntu 步骤显式设置 `CGO_ENABLED=1`。
 - 2026-11-29 首次 GitHub Actions 运行：commit `01d5a78`，[run 46276110663](https://github.com/FeiNiaoBF/localsend-go/actions/runs/46276110663) 用时 1m33s，Format、Vet、Race Test、Build、Linux/macOS 交叉编译、MyGo 桌面构建和配置测试全部通过。仅有 `actions/checkout@v4` / `actions/setup-go@v5` 的 Node.js 20 弃用警告，不是失败。
 
-## 13. 记录规则
+## 13. S18 桌面错误态与恢复加固
+
+- 目标设备从 `app.Devices()` 消失时，运行中的发送会取消并进入 `目标设备已离线` 失败态；该任务仍以离线卡片保留，可重置，迟到的发送事件不能覆盖终态。
+- 发送失败、超时和 HTTP 拒绝统一保留可读错误，并提供 `重置` 回到空闲态；终态不会再被迟到的进度事件改写。
+- 已选文件在发送前重新校验；文件被删除或移动时标记为不可用并拒绝发起，用户可单独移除后重试。
+- 接收 offer 使用 `offerID` 跟踪当前模态框；多个待处理请求按快照顺序处理，取消、失败或超时会关闭失效请求并显示轻量提示。
+- 配置加载继续在启动时校验并创建自定义接收目录，保存的别名、目录和 `ask` / `auto` / `deny` 策略会传入 `app.NewUI`。
+- 本次检查：`gofmt -l ./cmd/desktop` 无输出，`go vet ./...` 通过，`go test ./... -count=1` 为 167 passed，`go test -tags mygo ./cmd/desktop -count=1` 为 6 passed，`go build -tags mygo ./cmd/desktop` 通过。
+
+## 14. 记录规则
 
 - 每次执行检查后更新日期、命令、环境和结果；无法执行的项目保持明确标注。
 - 不在 README 或功能文档里另写一份测试计数或命令结果；这些文档链接到本页。

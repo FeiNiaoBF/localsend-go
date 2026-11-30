@@ -26,6 +26,7 @@ type HomeViewState struct {
 	selected []selectedFile
 	sends    map[string]*sendState
 	notice   string
+	offerID  string
 
 	settingsOpen bool
 	settings     settingsForm
@@ -35,11 +36,14 @@ type selectedFile struct {
 	Path string
 	Name string
 	Size int64
+	Err  string
 }
 
 type sendState struct {
 	cancel context.CancelFunc
 
+	alias      string
+	address    string
 	state      app.SendState
 	file       string
 	fileID     string
@@ -54,6 +58,8 @@ type sendState struct {
 }
 
 type sendSnapshot struct {
+	alias      string
+	address    string
 	state      app.SendState
 	file       string
 	bytes      int64
@@ -122,9 +128,30 @@ func (s *HomeViewState) watchDevices() {
 }
 
 func (s *HomeViewState) watchReceive() {
-	for range s.app.ReceiveEvents() {
+	for event := range s.app.ReceiveEvents() {
+		s.handleReceiveEvent(event)
 		s.winInvalidate()
 	}
+}
+
+func (s *HomeViewState) handleReceiveEvent(event app.ReceiveEvent) {
+	s.mu.Lock()
+	switch event.State {
+	case app.ReceiveOffered:
+		if s.offerID == "" {
+			s.offerID = event.SessionID
+		}
+	case app.ReceiveCancelled, app.ReceiveFailed, app.ReceiveSessionDone:
+		if s.offerID == event.SessionID {
+			s.offerID = ""
+			s.notice = "接收请求已取消或超时"
+		}
+	case app.ReceiveRejected:
+		if s.offerID == event.SessionID {
+			s.offerID = ""
+		}
+	}
+	s.mu.Unlock()
 }
 
 func (s *HomeViewState) winInvalidate() {
@@ -218,15 +245,12 @@ func (s *HomeViewState) clearFiles() {
 }
 
 func (s *HomeViewState) startSend(device app.Device) {
-	fingerprint := device.Fingerprint
-	if fingerprint == "" {
-		fingerprint = device.Alias
-	}
-	ref := fingerprint
-	if ref == "" {
+	key := deviceSendKey(device)
+	if key == "" {
 		s.setNotice("目标设备没有可用的指纹或别名")
 		return
 	}
+	ref := key
 	resolveFingerprint := ""
 	for _, address := range device.Addresses {
 		if address.Protocol == app.ProtocolHTTPS {
@@ -236,32 +260,128 @@ func (s *HomeViewState) startSend(device app.Device) {
 	}
 
 	s.mu.Lock()
-	if existing := s.sends[fingerprint]; existing != nil {
+	if existing := s.sends[key]; existing != nil {
 		if existing.state == app.SendPreparing || existing.state == app.SendUploading || existing.cancelling {
 			s.mu.Unlock()
 			return
 		}
 	}
-	if len(s.selected) == 0 {
-		s.notice = "请先在左侧选择要发送的文件"
-		s.mu.Unlock()
-		s.winInvalidate()
+	s.mu.Unlock()
+
+	files, invalid := s.validateSelectedFiles()
+	if len(invalid) > 0 {
+		s.setNotice(fmt.Sprintf("以下文件已失效，请先移除：%s", strings.Join(invalid, "、")))
 		return
 	}
-	files := make([]string, len(s.selected))
-	for i, file := range s.selected {
-		files[i] = file.Path
+	if len(files) == 0 {
+		s.setNotice("请先在左侧选择要发送的文件")
+		return
+	}
+
+	s.mu.Lock()
+	if existing := s.sends[key]; existing != nil {
+		if existing.state == app.SendPreparing || existing.state == app.SendUploading || existing.cancelling {
+			s.mu.Unlock()
+			return
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s.sends[fingerprint] = &sendState{
-		cancel: cancel,
-		state:  app.SendPreparing,
+	s.sends[key] = &sendState{
+		cancel:  cancel,
+		alias:   device.Alias,
+		address: deviceIP(device),
+		state:   app.SendPreparing,
 	}
 	s.notice = ""
 	s.mu.Unlock()
 	s.winInvalidate()
 
-	go s.runSend(ctx, fingerprint, ref, resolveFingerprint, files)
+	go s.runSend(ctx, key, ref, resolveFingerprint, files)
+}
+
+func (s *HomeViewState) validateSelectedFiles() ([]string, []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	paths := make([]string, 0, len(s.selected))
+	invalid := make([]string, 0)
+	for i := range s.selected {
+		file := &s.selected[i]
+		info, err := os.Stat(file.Path)
+		if err != nil || info.IsDir() {
+			file.Err = "文件已不存在或不是文件"
+			invalid = append(invalid, file.Name)
+			continue
+		}
+		file.Err = ""
+		file.Size = info.Size()
+		paths = append(paths, file.Path)
+	}
+	return paths, invalid
+}
+
+func (s *HomeViewState) reconcileDevices(devices []app.Device) {
+	present := make(map[string]struct{}, len(devices))
+	for _, device := range devices {
+		key := deviceSendKey(device)
+		if key != "" {
+			present[key] = struct{}{}
+		}
+	}
+	var cancels []context.CancelFunc
+	s.mu.Lock()
+	for key, send := range s.sends {
+		if _, ok := present[key]; ok {
+			continue
+		}
+		if send.state == app.SendPreparing || send.state == app.SendUploading || send.cancelling {
+			if send.cancel != nil {
+				cancels = append(cancels, send.cancel)
+				send.cancel = nil
+			}
+			send.state = app.SendFailed
+			send.err = "目标设备已离线"
+			send.cancelling = false
+			s.notice = "目标设备已离线"
+		}
+	}
+	s.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
+func (s *HomeViewState) observeOffers(offers []app.ReceiveSession) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(offers) == 0 {
+		if s.offerID != "" {
+			s.offerID = ""
+			s.notice = "接收请求已取消或超时"
+		}
+		return
+	}
+	if s.offerID == "" {
+		s.offerID = offers[0].ID
+		return
+	}
+	for _, offer := range offers {
+		if offer.ID == s.offerID {
+			return
+		}
+	}
+	s.offerID = offers[0].ID
+	s.notice = "之前的接收请求已失效，已切换到下一个请求"
+}
+
+func deviceSendKey(device app.Device) string {
+	if device.Fingerprint != "" {
+		return device.Fingerprint
+	}
+	return device.Alias
+}
+
+func terminalSendState(state app.SendState) bool {
+	return state == app.SendCompleted || state == app.SendCancelled || state == app.SendFailed
 }
 
 func (s *HomeViewState) runSend(ctx context.Context, key, ref, fingerprint string, files []string) {
@@ -291,7 +411,7 @@ func (s *HomeViewState) onSendEvent(key string, event app.SendEvent) {
 	now := time.Now()
 	s.mu.Lock()
 	send := s.sends[key]
-	if send == nil {
+	if send == nil || terminalSendState(send.state) {
 		s.mu.Unlock()
 		return
 	}
@@ -405,7 +525,7 @@ func (s *HomeViewState) resetSend(key string) {
 		s.mu.Unlock()
 		return
 	}
-	if send.state == app.SendPreparing || send.state == app.SendUploading || send.cancelling {
+	if send.state == app.SendPreparing || send.state == app.SendUploading || send.cancelling || !terminalSendState(send.state) {
 		s.mu.Unlock()
 		return
 	}
@@ -462,10 +582,14 @@ func (s *HomeViewState) answerOffer(sessionID string, accept bool) {
 	} else {
 		err = s.app.RejectTransfer(sessionID)
 	}
-	if err != nil {
-		s.setNotice(fmt.Sprintf("处理接收请求失败：%v", err))
-		return
+	s.mu.Lock()
+	if s.offerID == sessionID {
+		s.offerID = ""
 	}
+	if err != nil {
+		s.notice = fmt.Sprintf("接收请求已失效或已处理：%v", err)
+	}
+	s.mu.Unlock()
 	s.winInvalidate()
 }
 
@@ -481,6 +605,8 @@ func (s *HomeViewState) snapshotSends() map[string]sendSnapshot {
 	out := make(map[string]sendSnapshot, len(s.sends))
 	for key, send := range s.sends {
 		out[key] = sendSnapshot{
+			alias:      send.alias,
+			address:    send.address,
 			state:      send.state,
 			file:       send.file,
 			bytes:      send.bytes,

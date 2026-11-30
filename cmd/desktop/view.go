@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"sort"
 
 	"github.com/egoist/mygo/ui"
 	"localsend-go/internal/app"
@@ -42,11 +43,14 @@ func desktopTheme() *ui.Theme {
 func (s *HomeViewState) view(c *ui.Context) {
 	c.SetTheme(desktopTheme())
 	t := c.Theme()
+	devices := s.app.Devices()
+	sessions := s.app.Sessions()
+	s.reconcileDevices(devices)
+	pending := pendingOffers(sessions)
+	s.observeOffers(pending)
 	selected := s.snapshotSelected()
 	sends := s.snapshotSends()
 	notice := s.takeNotice()
-	devices := s.app.Devices()
-	sessions := s.app.Sessions()
 
 	ui.Column(c).Fill().Background(t.Background).Padding(22).Gap(14).Children(func() {
 		s.topBar(c, t)
@@ -59,8 +63,9 @@ func (s *HomeViewState) view(c *ui.Context) {
 		})
 	})
 
-	if offer := firstPendingOffer(sessions); offer != nil {
-		s.offerDialog(c, t, offer, pendingOfferCount(sessions))
+	if len(pending) > 0 {
+		offer := pending[0]
+		s.offerDialog(c, t, &offer, len(pending))
 	}
 	if s.settingsOpen {
 		s.settingsDialog(c, t)
@@ -108,8 +113,14 @@ func (s *HomeViewState) workbench(c *ui.Context, t *ui.Theme, selected []selecte
 				file := file
 				ui.Row(c).FillWidth().Padding(10, 12).Gap(10).AlignItems(ui.Center).
 					Radius(cardRadius).Background(t.SurfaceHover).Border(1, t.Border).Children(func() {
+					nameColor := t.Text
+					name := file.Name
+					if file.Err != "" {
+						nameColor = t.Danger
+						name += " · 文件不可用"
+					}
 					ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, file.Name).FontSize(13).Bold().Grow(1).Wrap()
+						ui.Text(c, name).FontSize(13).Bold().Grow(1).Wrap().TextColor(nameColor)
 						ui.Text(c, formatBytes(file.Size)).FontSize(11).TextColor(t.TextMuted)
 					})
 					if ui.Button(c, "×").Width(28).Height(28).Padding(0).FontSize(15).
@@ -134,6 +145,20 @@ func (s *HomeViewState) workbench(c *ui.Context, t *ui.Theme, selected []selecte
 }
 
 func (s *HomeViewState) deviceColumn(c *ui.Context, t *ui.Theme, devices []app.Device, sends map[string]sendSnapshot) {
+	present := make(map[string]struct{}, len(devices))
+	for _, device := range devices {
+		if key := deviceSendKey(device); key != "" {
+			present[key] = struct{}{}
+		}
+	}
+	offlineKeys := make([]string, 0)
+	for key := range sends {
+		if _, ok := present[key]; !ok {
+			offlineKeys = append(offlineKeys, key)
+		}
+	}
+	sort.Strings(offlineKeys)
+
 	ui.Column(c).Grow(36).Basis(0).Padding(18).Gap(12).Radius(panelRadius).
 		Background(t.Surface).Border(1, t.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
@@ -141,7 +166,7 @@ func (s *HomeViewState) deviceColumn(c *ui.Context, t *ui.Theme, devices []app.D
 			ui.Spacer(c).Grow(1)
 			ui.Text(c, "局域网").FontSize(11).TextColor(t.TextMuted)
 		})
-		if len(devices) == 0 {
+		if len(devices) == 0 && len(offlineKeys) == 0 {
 			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
 				ui.Spinner(c)
 				ui.Text(c, "正在搜索附近设备…").FontSize(12).TextColor(t.TextMuted)
@@ -151,95 +176,124 @@ func (s *HomeViewState) deviceColumn(c *ui.Context, t *ui.Theme, devices []app.D
 		ui.Scroll(c).Grow(1).Gap(9).Children(func() {
 			for _, device := range devices {
 				device := device
-				fingerprint := device.Fingerprint
-				send, hasSend := sends[fingerprint]
+				key := deviceSendKey(device)
+				send, hasSend := sends[key]
 				if hasSend {
-					s.deviceCard(c, t, device, &send)
+					sendCopy := send
+					s.deviceCard(c, t, device, &sendCopy)
 				} else {
 					s.deviceCard(c, t, device, nil)
 				}
+			}
+			for _, key := range offlineKeys {
+				send := sends[key]
+				s.offlineCard(c, t, key, send)
 			}
 		})
 	})
 }
 
 func (s *HomeViewState) deviceCard(c *ui.Context, t *ui.Theme, device app.Device, send *sendSnapshot) {
+	key := deviceSendKey(device)
+	var onClick func()
+	if send == nil {
+		onClick = func() { go s.startSend(device) }
+	}
+	s.renderDeviceCard(c, t, device.Alias, deviceIP(device), key, false, send, onClick)
+}
+
+func (s *HomeViewState) offlineCard(c *ui.Context, t *ui.Theme, key string, send sendSnapshot) {
+	alias := send.alias
+	if alias == "" {
+		alias = "已离线设备"
+	}
+	address := send.address
+	if address == "" {
+		address = "地址未知"
+	}
+	s.renderDeviceCard(c, t, alias, address, key, true, &send, nil)
+}
+
+func (s *HomeViewState) renderDeviceCard(c *ui.Context, t *ui.Theme, alias, address, key string, offline bool, send *sendSnapshot, onClick func()) {
 	card := ui.Column(c).FillWidth().Padding(13).Gap(8).Radius(cardRadius).
 		Background(t.SurfaceHover).Border(1, t.Border)
-	if send == nil {
-		card = card.Cursor(ui.CursorPointer).OnClick(func() {
-			go s.startSend(device)
-		})
+	if onClick != nil {
+		card = card.Cursor(ui.CursorPointer).OnClick(onClick)
 	}
 	card.Children(func() {
 		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Avatar(c, device.Alias, nil)
+			ui.Avatar(c, alias, nil)
 			ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, device.Alias).FontSize(13).Bold()
-				ui.Text(c, deviceIP(device)).FontSize(11).TextColor(t.TextMuted)
+				ui.Text(c, alias).FontSize(13).Bold()
+				ui.Text(c, address).FontSize(11).TextColor(t.TextMuted)
 			})
-			if send == nil {
+			switch {
+			case send == nil:
 				ui.Text(c, "发送").FontSize(12).TextColor(t.Accent).Bold()
+			case offline:
+				ui.Text(c, "离线").FontSize(11).TextColor(t.Danger).Bold()
 			}
 		})
-		if send == nil {
-			return
-		}
-
-		switch send.state {
-		case app.SendPreparing, app.SendUploading:
-			file := send.file
-			if file == "" {
-				file = "准备传输…"
-			}
-			ui.Text(c, file).FontSize(12).TextColor(t.Text).Wrap()
-			progress := 0.0
-			if send.total > 0 {
-				progress = float64(send.bytes) / float64(send.total)
-				if progress > 1 {
-					progress = 1
-				}
-			}
-			ui.Progress(c, progress)
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Textf(c, "%.0f%%", progress*100).FontSize(11).TextColor(t.TextMuted)
-				ui.Spacer(c).Grow(1)
-				if send.rate > 0 {
-					ui.Text(c, formatRate(send.rate)).FontSize(11).TextColor(t.TextMuted)
-				}
-			})
-			if send.cancelling {
-				ui.Text(c, "正在取消…").FontSize(11).TextColor(t.Warning)
-			} else {
-				if ui.Button(c, "取消").Padding(6, 10).Radius(7).Background(t.Surface).
-					Border(1, t.Border).TextColor(t.TextMuted).Clicked() {
-					go s.cancelSend(device.Fingerprint)
-				}
-			}
-		case app.SendCompleted:
-			ui.Text(c, "发送完成").FontSize(12).TextColor(t.Success).Bold()
-			if ui.Button(c, "重置").Padding(6, 10).Radius(7).Background(t.Surface).
-				Border(1, t.Border).TextColor(t.TextMuted).Clicked() {
-				s.resetSend(device.Fingerprint)
-			}
-		case app.SendCancelled:
-			ui.Text(c, "发送已取消").FontSize(12).TextColor(t.Warning).Wrap()
-			if ui.Button(c, "重置").Padding(6, 10).Radius(7).Background(t.Surface).
-				Border(1, t.Border).TextColor(t.TextMuted).Clicked() {
-				s.resetSend(device.Fingerprint)
-			}
-		case app.SendFailed:
-			errorText := send.err
-			if errorText == "" {
-				errorText = "发送失败"
-			}
-			ui.Text(c, errorText).FontSize(11).TextColor(t.Danger).Wrap()
-			if ui.Button(c, "重置").Padding(6, 10).Radius(7).Background(t.Surface).
-				Border(1, t.Border).TextColor(t.TextMuted).Clicked() {
-				s.resetSend(device.Fingerprint)
-			}
+		if send != nil {
+			s.renderSendState(c, t, key, *send)
 		}
 	})
+}
+
+func (s *HomeViewState) renderSendState(c *ui.Context, t *ui.Theme, key string, send sendSnapshot) {
+	switch send.state {
+	case app.SendPreparing, app.SendUploading:
+		file := send.file
+		if file == "" {
+			file = "准备传输…"
+		}
+		ui.Text(c, file).FontSize(12).TextColor(t.Text).Wrap()
+		progress := 0.0
+		if send.total > 0 {
+			progress = float64(send.bytes) / float64(send.total)
+			if progress > 1 {
+				progress = 1
+			}
+		}
+		ui.Progress(c, progress)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			ui.Textf(c, "%.0f%%", progress*100).FontSize(11).TextColor(t.TextMuted)
+			ui.Spacer(c).Grow(1)
+			if send.rate > 0 {
+				ui.Text(c, formatRate(send.rate)).FontSize(11).TextColor(t.TextMuted)
+			}
+		})
+		if send.cancelling {
+			ui.Text(c, "正在取消…").FontSize(11).TextColor(t.Warning)
+		} else {
+			if ui.Button(c, "取消").Padding(6, 10).Radius(7).Background(t.Surface).
+				Border(1, t.Border).TextColor(t.TextMuted).Clicked() {
+				go s.cancelSend(key)
+			}
+		}
+	case app.SendCompleted:
+		ui.Text(c, "发送完成").FontSize(12).TextColor(t.Success).Bold()
+		if ui.Button(c, "重置").Padding(6, 10).Radius(7).Background(t.Surface).
+			Border(1, t.Border).TextColor(t.TextMuted).Clicked() {
+			s.resetSend(key)
+		}
+	case app.SendCancelled:
+		ui.Text(c, "发送已取消").FontSize(12).TextColor(t.Warning).Wrap()
+		if ui.Button(c, "重置").Padding(6, 10).Radius(7).Background(t.Surface).
+			Border(1, t.Border).TextColor(t.TextMuted).Clicked() {
+			s.resetSend(key)
+		}
+	case app.SendFailed:
+		errorText := send.err
+		if errorText == "" {
+			errorText = "发送失败"
+		}
+		ui.Text(c, errorText).FontSize(11).TextColor(t.Danger).Wrap()
+		if ui.Button(c, "重置").Padding(6, 10).Radius(7).Background(t.Surface).
+			Border(1, t.Border).TextColor(t.TextMuted).Clicked() {
+			s.resetSend(key)
+		}
+	}
 }
 
 func (s *HomeViewState) offerDialog(c *ui.Context, t *ui.Theme, offer *app.ReceiveSession, pendingCount int) {
@@ -313,23 +367,14 @@ func (s *HomeViewState) settingsDialog(c *ui.Context, t *ui.Theme) {
 	})
 }
 
-func firstPendingOffer(sessions []app.ReceiveSession) *app.ReceiveSession {
-	for i := range sessions {
-		if sessions[i].State == app.ReceiveOffered {
-			return &sessions[i]
-		}
-	}
-	return nil
-}
-
-func pendingOfferCount(sessions []app.ReceiveSession) int {
-	count := 0
+func pendingOffers(sessions []app.ReceiveSession) []app.ReceiveSession {
+	offers := make([]app.ReceiveSession, 0)
 	for _, session := range sessions {
 		if session.State == app.ReceiveOffered {
-			count++
+			offers = append(offers, session)
 		}
 	}
-	return count
+	return offers
 }
 
 func deviceIP(device app.Device) string {

@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestDesktopSpikeImportsOnlyApp(t *testing.T) {
+func TestDesktopImportsOnlyApp(t *testing.T) {
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("runtime.Caller failed")
@@ -19,7 +19,7 @@ func TestDesktopSpikeImportsOnlyApp(t *testing.T) {
 	cmd.Dir = root
 	output, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("go list desktop spike: %v", err)
+		t.Fatalf("go list desktop: %v", err)
 	}
 	var pkg struct {
 		Imports []string

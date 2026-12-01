@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -33,7 +34,15 @@ const (
 	sendCancelTimeout         = 2 * time.Second
 	sendProgressInterval      = 250 * time.Millisecond
 	maxSendResponseBody       = 64 << 10
+	sendHashBufferSize        = 128 << 10
 )
+
+var sendHashBufferPool = sync.Pool{
+	New: func() any {
+		buffer := make([]byte, sendHashBufferSize)
+		return &buffer
+	},
+}
 
 // Address is one endpoint offered by a send target.
 type Address struct {
@@ -401,14 +410,15 @@ func hashSendFile(ctx context.Context, path string) (string, int64, time.Time, e
 	}
 
 	hasher := sha256.New()
-	buffer := make([]byte, 128<<10)
+	buffer := sendHashBufferPool.Get().(*[]byte)
+	defer sendHashBufferPool.Put(buffer)
 	for {
 		if err := ctx.Err(); err != nil {
 			return "", 0, time.Time{}, err
 		}
-		n, readErr := file.Read(buffer)
+		n, readErr := file.Read(*buffer)
 		if n > 0 {
-			_, _ = hasher.Write(buffer[:n])
+			_, _ = hasher.Write((*buffer)[:n])
 		}
 		if readErr == io.EOF {
 			break

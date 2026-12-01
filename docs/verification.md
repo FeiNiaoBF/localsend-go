@@ -167,7 +167,15 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 配置加载继续在启动时校验并创建自定义接收目录，保存的别名、目录和 `ask` / `auto` / `deny` 策略会传入 `app.NewUI`。
 - 本次检查：`gofmt -l ./cmd/desktop` 无输出，`go vet ./...` 通过，`go test ./... -count=1` 为 167 passed，`go test -tags mygo ./cmd/desktop -count=1` 为 6 passed，`go build -tags mygo ./cmd/desktop` 通过。
 
-## 14. 记录规则
+## 14. S19 本地传输基准与分配优化
+
+- 新增 `internal/transfer/send_benchmark_test.go` 的 `BenchmarkSenderSendFile`，覆盖 1 MiB、16 MiB、64 MiB 文件；测量包括 SHA-256 预处理、`prepare-upload`、HTTP 上传和进度事件，接收端丢弃请求体，因此数值代表发送端与协议开销，不包含 TLS 和磁盘落盘。
+- 运行：`go test -run '^$' -bench 'BenchmarkSenderSendFile' -benchmem -count=3 ./internal/transfer`。
+- Windows 本机基线约 669 至 737 MB/s，约 235 KB/op、457 allocs/op；将 128 KiB 文件哈希缓冲区放入 `sync.Pool` 后约 741 至 761 MB/s、140 至 162 KB/op、约 458 allocs/op。吞吐提升在本地波动范围内，分配量约减少 35%，没有支持“100 倍提速”的数据。
+- 试过把哈希缓冲区扩大到 1 MiB；吞吐没有稳定提升，B/op 反而增加，已回退到 128 KiB。
+- 该 benchmark 不替代真实 LAN、TLS、磁盘和官方客户端联调证据。
+
+## 15. 记录规则
 
 - 每次执行检查后更新日期、命令、环境和结果；无法执行的项目保持明确标注。
 - 不在 README 或功能文档里另写一份测试计数或命令结果；这些文档链接到本页。

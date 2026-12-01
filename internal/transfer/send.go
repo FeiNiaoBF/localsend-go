@@ -37,10 +37,11 @@ const (
 	sendHashBufferSize        = 128 << 10
 )
 
+// sendHashBufferPool reuses the hash buffer across sends; each send still
+// hashes its file independently.
 var sendHashBufferPool = sync.Pool{
 	New: func() any {
-		buffer := make([]byte, sendHashBufferSize)
-		return &buffer
+		return make([]byte, sendHashBufferSize)
 	},
 }
 
@@ -410,15 +411,15 @@ func hashSendFile(ctx context.Context, path string) (string, int64, time.Time, e
 	}
 
 	hasher := sha256.New()
-	buffer := sendHashBufferPool.Get().(*[]byte)
+	buffer := sendHashBufferPool.Get().([]byte)
 	defer sendHashBufferPool.Put(buffer)
 	for {
 		if err := ctx.Err(); err != nil {
 			return "", 0, time.Time{}, err
 		}
-		n, readErr := file.Read(*buffer)
+		n, readErr := file.Read(buffer)
 		if n > 0 {
-			_, _ = hasher.Write((*buffer)[:n])
+			_, _ = hasher.Write(buffer[:n])
 		}
 		if readErr == io.EOF {
 			break

@@ -7,7 +7,7 @@
 当前阶段是**阶段 1：协议 MVP 的可运行源码版本**，并包含**阶段 2：MyGo native 桌面首页 MVP**；不是面向普通用户的发布版。
 
 - 目标读者：需要阅读或修改源码的开发者，以及愿意从源码构建、自行评估使用风险的早期试用者。
-- 不提供安装包、自动更新、系统托盘或发布支持承诺；桌面首页从源码构建。
+- 不提供安装包、自动更新或发布支持承诺；桌面首页从源码构建。
 - 命令行参数、内部结构、桌面配置和文档仍可能变化。
 - 官方 LocalSend 1.18.2 的核心双向互通已实际验证；PIN、官方错误注入、Linux/macOS 实机、跨 VLAN/VPN 未覆盖。结果见[验证记录](docs/verification.md)和[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
 
@@ -26,10 +26,10 @@
 | 文件接收 | 已实现 | `prepare-upload` / `upload` / `cancel`；流式写入临时文件，校验后发布 |
 | 文件发送 | 已实现 | alias、fingerprint 或显式 URL；HTTPS 固定证书指纹；顺序上传 |
 | 设备生命周期 | 已实现 | 默认每 30 秒公告；`LastSeen` 超过 2 分钟后移除并发出 `removed` 事件 |
-| 桌面 UI | MVP（源码） | MyGo native 首页：文件选择、设备列表、发送进度/取消、接收确认和基础设置；Windows 实机验证，产品化未完成 |
+| 桌面 UI | MVP（源码） | MyGo native 首页：文件选择、设备列表、发送进度/取消、接收确认、基础设置、关闭到托盘和后台接收；Windows 实机验证，产品化未完成 |
 | 官方客户端互通 | 核心已验证 | LocalSend 1.18.2 的双向发现、双向文件、空/100 MiB、拒绝和取消已实测；PIN、错误注入和平台矩阵未覆盖 |
 
-尚未实现：PIN 授权、部分接受、并行发送、断点续传、IPv6 组播、legacy 子网扫描、Stale 离线状态、网络变化后的自动恢复。桌面首页是 Windows 上的 MVP，系统托盘、安装包、跨平台实机和 PIN 仍未覆盖。完整官方矩阵的暂缓项见[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
+尚未实现：PIN 授权、部分接受、并行发送、断点续传、IPv6 组播、legacy 子网扫描、Stale 离线状态、网络变化后的自动恢复。桌面首页是 Windows 上的 MVP，安装包、跨平台实机和 PIN 仍未覆盖。完整官方矩阵的暂缓项见[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
 
 ## 快速开始（从源码运行）
 
@@ -50,6 +50,8 @@ go build -tags mygo -ldflags "-H=windowsgui" -o bin/localsend-go-desktop.exe ./c
 ```
 
 `go run` 仍会显示控制台；只有带 `-H=windowsgui` 构建的 exe 从资源管理器启动时才没有命令行窗口。启动或运行时错误写入 `%AppData%\localsend-go\logs\desktop.log`。
+
+关闭主窗口会隐藏到通知区域，进程和接收服务继续运行；托盘左键打开窗口，右键菜单提供“打开”和“退出”。隐藏时收到逐次授权请求会重新显示窗口。
 
 默认接收目录为 `~/Downloads/localsend-go`，默认接收策略为每次询问；设置写入用户配置目录的 `localsend-go/desktop.json`，重启后生效。构建产物和本地 CLI 可执行文件放在被忽略的 `bin/` 中。
 

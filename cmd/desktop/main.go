@@ -28,8 +28,17 @@ func main() {
 		closeLog()
 		os.Exit(1)
 	}
+
+	var quitting bool
+	var tray *mygo.Tray
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+		quitting = true
+	})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		state.stop()
+		if tray != nil {
+			tray.Destroy()
+		}
 	})
 	mygo.App.WhenReady(func() {
 		state.mu.Lock()
@@ -43,6 +52,18 @@ func main() {
 		})
 		win := state.win
 		state.mu.Unlock()
+
+		tray, err = newTray(state)
+		if err != nil {
+			slog.Error("create tray", "error", err)
+		}
+		win.OnClose(func(e *mygo.CloseEvent) {
+			if quitting || tray == nil {
+				return
+			}
+			e.PreventDefault()
+			win.Hide()
+		})
 		win.Invalidate()
 	})
 	if err := mygo.App.Run(); err != nil {

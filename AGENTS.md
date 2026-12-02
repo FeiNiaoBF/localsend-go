@@ -6,8 +6,8 @@ Instructions for coding agents working in this repository. Humans should start a
 
 - Go module `localsend-go`; the Go version is pinned in `go.mod`.
 - Current deliverable: stage 1 protocol core and CLI (`cmd/cli`), plus the stage 2 Windows MyGo native desktop homepage MVP (`cmd/desktop`, `-tags mygo`), as runnable source. There is no installer or production desktop UI.
-- Implemented: LocalSend v2.2 discovery, file receive/send, per-transfer offer authorization (`-ask` and the desktop modal), desktop file selection, device cards, send progress/cancel, and persisted desktop settings (`desktop.json`).
-- Target official client: LocalSend 1.18.2. Core bidirectional interoperability is verified; PIN, official error injection, partial accept, parallel send, system tray, Linux/macOS native runtime, and cross-VLAN/VPN are not covered.
+- Implemented: LocalSend v2.2 discovery, file receive/send, per-transfer offer authorization (`-ask` and the desktop modal), desktop file selection, device cards, send progress/cancel, persisted desktop settings (`desktop.json`), and close-to-tray background receiving.
+- Target official client: LocalSend 1.18.2. Core bidirectional interoperability is verified; PIN, official error injection, partial accept, parallel send, Linux/macOS native runtime, and cross-VLAN/VPN are not covered.
 - Status and gaps: [README.md](README.md) and [docs/verification.md](docs/verification.md). Plans: [docs/roadmap.md](docs/roadmap.md).
 
 Do not describe roadmap items as current behavior. Do not invent commands, test results, protocol behavior, or compatibility claims.

@@ -121,6 +121,32 @@ func (s *HomeViewState) stop() {
 	s.cancelAllSends()
 }
 
+func (s *HomeViewState) showWindow() {
+	s.mu.Lock()
+	win := s.win
+	s.mu.Unlock()
+	if win == nil {
+		return
+	}
+	if win.IsMinimized() {
+		win.Restore()
+	}
+	win.Show()
+	win.Focus()
+}
+
+func (s *HomeViewState) showWindowForOffer() {
+	s.mu.Lock()
+	win := s.win
+	s.mu.Unlock()
+	if win == nil {
+		return
+	}
+	if !win.IsVisible() || win.IsMinimized() {
+		s.showWindow()
+	}
+}
+
 func (s *HomeViewState) watchDevices() {
 	for range s.app.Events() {
 		s.winInvalidate()
@@ -135,12 +161,14 @@ func (s *HomeViewState) watchReceive() {
 }
 
 func (s *HomeViewState) handleReceiveEvent(event app.ReceiveEvent) {
+	showOffer := false
 	s.mu.Lock()
 	switch event.State {
 	case app.ReceiveOffered:
 		if s.offerID == "" {
 			s.offerID = event.SessionID
 		}
+		showOffer = true
 	case app.ReceiveCancelled, app.ReceiveFailed, app.ReceiveSessionDone:
 		if s.offerID == event.SessionID {
 			s.offerID = ""
@@ -152,6 +180,9 @@ func (s *HomeViewState) handleReceiveEvent(event app.ReceiveEvent) {
 		}
 	}
 	s.mu.Unlock()
+	if showOffer {
+		s.showWindowForOffer()
+	}
 }
 
 func (s *HomeViewState) winInvalidate() {

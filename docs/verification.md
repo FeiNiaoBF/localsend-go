@@ -209,6 +209,7 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 窗口层级：新构建的 exe 窗口 `exstyle=0x100`，未设置 `WS_EX_TOPMOST`；用 `WScript.Shell.AppActivate` 将应用置于前台后再激活 Notepad，前台窗口变为 Notepad。当前源码无法复现“主窗口压在其他应用之上”，因此没有添加 `SetAlwaysOnTop(false)` 之类的无效修复。
 - 未覆盖：本切片未实现托盘和后台接收；窗口层级只验证了当前 Windows 实机和新建 exe，旧二进制、旧控制台窗口或第三方置顶工具仍需单独排除。跨平台桌面和 CI 窗口行为不在本切片范围。
 - 检查：`gofmt -l .` 无输出；`go vet ./...` 通过；`go test ./... -count=1` 为 229 passed（7 个包）；`go test -tags mygo ./cmd/desktop -count=1` 为 7 passed；`go build ./...`、`go build -tags mygo ./cmd/desktop` 以及 Linux amd64 / Darwin arm64 交叉编译通过；`git diff --check` 无输出。
+- CI：commit `3e95634`，[run 46915168928](https://github.com/FeiNiaoBF/localsend-go/actions/runs/46915168928) 通过。
 
 ## 18. 记录规则
 

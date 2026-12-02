@@ -22,9 +22,8 @@ func TestLoadOrCreateIdentityPersistsFingerprint(t *testing.T) {
 		t.Fatalf("fingerprint changed: %s != %s", first.Fingerprint(), second.Fingerprint())
 	}
 	if len(first.Fingerprint()) != 64 {
-		t.Fatalf("fingerprint length = %d, want 64 hex characters", len(first.Fingerprint()))
+		t.Fatalf("fingerprint = %q, want 64 hex characters", first.Fingerprint())
 	}
-
 	for _, name := range []string{certFileName, keyFileName} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Errorf("%s was not written: %v", name, err)
@@ -33,14 +32,17 @@ func TestLoadOrCreateIdentityPersistsFingerprint(t *testing.T) {
 
 	certificate := first.Certificate()
 	if len(certificate.Certificate) == 0 || certificate.PrivateKey == nil {
-		t.Fatal("identity does not carry a usable certificate")
+		t.Fatal("identity has no usable certificate")
 	}
 	leaf, err := x509.ParseCertificate(certificate.Certificate[0])
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(leaf.ExtKeyUsage) != 2 {
-		t.Fatalf("extended key usages = %v, want server and client auth", leaf.ExtKeyUsage)
+		t.Errorf("extended key usages = %v, want server and client auth", leaf.ExtKeyUsage)
+	}
+	if Fingerprint(leaf.Raw) != first.Fingerprint() {
+		t.Error("Fingerprint does not match the certificate DER")
 	}
 }
 
@@ -50,13 +52,12 @@ func TestLoadOrCreateIdentityRejectsIncompletePair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	certificate := identity.Certificate()
-	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.Certificate[0]})
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: identity.Certificate().Certificate[0]})
 	if err := os.WriteFile(filepath.Join(dir, certFileName), certPEM, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadOrCreateIdentity(dir); err == nil {
-		t.Fatal("expected an error for a certificate without a private key")
+		t.Fatal("accepted a certificate without a private key")
 	}
 }
 

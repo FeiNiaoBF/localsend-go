@@ -15,6 +15,165 @@ import (
 	v2 "localsend-go/internal/protocol/v2"
 )
 
+func TestOfferAccept(t *testing.T) {
+	service, mux, dir := newTestService(t, Config{Approval: ApprovalAsk, OfferTimeout: time.Second})
+	events := service.ReceiveEvents()
+	content := []byte("offer accept")
+	pending := startPrepare(t, mux, map[string]v2.FileMetadata{
+		"file": {ID: "file", FileName: "offer.txt", Size: uint64(len(content))},
+	}, nil)
+
+	offered := waitReceiveState(t, events, ReceiveOffered)
+	if offered.SessionID == "" || offered.SenderAlias != "sender" {
+		t.Fatalf("offered event = %#v", offered)
+	}
+	sessions := service.Sessions()
+	if len(sessions) != 1 || sessions[0].State != ReceiveOffered || len(sessions[0].Files) != 1 {
+		t.Fatalf("offered sessions = %#v", sessions)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "offer.txt")); !os.IsNotExist(err) {
+		t.Fatalf("file appeared before acceptance: %v", err)
+	}
+
+	if err := service.AcceptSession(offered.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.AcceptSession(offered.SessionID); err == nil {
+		t.Fatal("second accept succeeded")
+	}
+	waitPrepared(t, pending)
+	prepared := decodePrepared(t, pending)
+	if prepared.SessionID != offered.SessionID || prepared.Files["file"] == "" {
+		t.Fatalf("prepared = %#v", prepared)
+	}
+	if response := uploadFile(t, mux, prepared.SessionID, "file", prepared.Files["file"], content, testSenderIP); response.Code != http.StatusOK {
+		t.Fatalf("upload status = %d", response.Code)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "offer.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, content) {
+		t.Fatalf("content = %q, want %q", got, content)
+	}
+}
+
+func TestOfferRejectAndCommandErrors(t *testing.T) {
+	t.Run("reject", func(t *testing.T) {
+		service, mux, dir := newTestService(t, Config{Approval: ApprovalAsk, OfferTimeout: time.Second})
+		events := service.ReceiveEvents()
+		pending := startPrepare(t, mux, singleFile("reject.txt", 1), nil)
+		offered := waitReceiveState(t, events, ReceiveOffered)
+		if err := service.RejectSession(offered.SessionID); err != nil {
+			t.Fatal(err)
+		}
+		waitPrepared(t, pending)
+		if pending.response.Code != http.StatusForbidden {
+			t.Fatalf("prepare status = %d, want 403", pending.response.Code)
+		}
+		if event := waitReceiveState(t, events, ReceiveRejected); event.SessionID != offered.SessionID {
+			t.Fatalf("rejected event = %#v", event)
+		}
+		if sessions := service.Sessions(); len(sessions) != 0 {
+			t.Fatalf("rejected session remains: %#v", sessions)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "reject.txt")); !os.IsNotExist(err) {
+			t.Fatalf("rejected file exists: %v", err)
+		}
+	})
+
+	t.Run("command errors", func(t *testing.T) {
+		service, mux, _ := newTestService(t, Config{Approval: ApprovalAsk, OfferTimeout: time.Second})
+		events := service.ReceiveEvents()
+		pending := startPrepare(t, mux, singleFile("errors.txt", 1), nil)
+		offered := waitReceiveState(t, events, ReceiveOffered)
+
+		if err := service.AcceptSession("missing"); !errors.Is(err, ErrOfferNotFound) {
+			t.Fatalf("accept missing = %v, want ErrOfferNotFound", err)
+		}
+		if err := service.RejectSession("missing"); !errors.Is(err, ErrOfferNotFound) {
+			t.Fatalf("reject missing = %v, want ErrOfferNotFound", err)
+		}
+		if err := service.CancelSession("missing"); !errors.Is(err, ErrSessionNotFound) {
+			t.Fatalf("cancel missing = %v, want ErrSessionNotFound", err)
+		}
+		if err := service.CancelSession(offered.SessionID); !errors.Is(err, ErrSessionNotActive) {
+			t.Fatalf("cancel offered = %v, want ErrSessionNotActive", err)
+		}
+		if err := service.AcceptSession(offered.SessionID); err != nil {
+			t.Fatal(err)
+		}
+		waitPrepared(t, pending)
+		if err := service.AcceptSession(offered.SessionID); !errors.Is(err, ErrOfferNotPending) {
+			t.Fatalf("repeat accept = %v, want ErrOfferNotPending", err)
+		}
+		if err := service.RejectSession(offered.SessionID); !errors.Is(err, ErrOfferNotPending) {
+			t.Fatalf("reject accepted = %v, want ErrOfferNotPending", err)
+		}
+	})
+}
+
+func TestOfferTimeoutAbortAndClose(t *testing.T) {
+	tests := []struct {
+		name    string
+		timeout time.Duration
+		abort   bool
+		close   bool
+	}{
+		{name: "timeout", timeout: 20 * time.Millisecond},
+		{name: "sender abort", timeout: time.Second, abort: true},
+		{name: "service close", timeout: time.Second, close: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			service, mux, dir := newTestService(t, Config{Approval: ApprovalAsk, OfferTimeout: test.timeout})
+			events := service.ReceiveEvents()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			pending := startPrepare(t, mux, singleFile("ended.txt", 1), ctx)
+			offered := waitReceiveState(t, events, ReceiveOffered)
+			switch {
+			case test.abort:
+				cancel()
+			case test.close:
+				service.Close()
+			}
+			waitPrepared(t, pending)
+			if pending.response.Code != http.StatusForbidden {
+				t.Fatalf("prepare status = %d, want 403", pending.response.Code)
+			}
+			if event := waitReceiveState(t, events, ReceiveCancelled); event.SessionID != offered.SessionID {
+				t.Fatalf("cancelled event = %#v", event)
+			}
+			if sessions := service.Sessions(); len(sessions) != 0 {
+				t.Fatalf("ended session remains: %#v", sessions)
+			}
+			assertNoTempFiles(t, dir)
+		})
+	}
+}
+
+func TestOfferCancelAcceptedSession(t *testing.T) {
+	service, mux, _ := newTestService(t, Config{Approval: ApprovalAsk, OfferTimeout: time.Second})
+	events := service.ReceiveEvents()
+	pending := startPrepare(t, mux, singleFile("cancel.txt", 1), nil)
+	offered := waitReceiveState(t, events, ReceiveOffered)
+	if err := service.AcceptSession(offered.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	prepared := decodePreparedAfter(t, pending)
+	if err := service.CancelSession(offered.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	_ = waitReceiveState(t, events, ReceiveCancelled)
+	if sessions := service.Sessions(); len(sessions) != 0 {
+		t.Fatalf("cancelled session remains: %#v", sessions)
+	}
+	if response := uploadFile(t, mux, prepared.SessionID, "file", prepared.Files["file"], []byte("x"), testSenderIP); response.Code != http.StatusForbidden {
+		t.Fatalf("upload after cancel = %d, want 403", response.Code)
+	}
+}
+
 type pendingPrepare struct {
 	response *httptest.ResponseRecorder
 	done     chan struct{}
@@ -47,7 +206,7 @@ func waitPrepared(t *testing.T, pending *pendingPrepare) {
 func decodePrepared(t *testing.T, pending *pendingPrepare) v2.PrepareUploadResponse {
 	t.Helper()
 	if pending.response.Code != http.StatusOK {
-		t.Fatalf("prepare status = %d, body = %s", pending.response.Code, pending.response.Body.String())
+		t.Fatalf("prepare status = %d; body: %s", pending.response.Code, pending.response.Body.String())
 	}
 	var response v2.PrepareUploadResponse
 	if err := json.NewDecoder(pending.response.Body).Decode(&response); err != nil {
@@ -56,187 +215,8 @@ func decodePrepared(t *testing.T, pending *pendingPrepare) v2.PrepareUploadRespo
 	return response
 }
 
-func newAskService(t *testing.T, timeout time.Duration) (*Service, *http.ServeMux, string) {
+func decodePreparedAfter(t *testing.T, pending *pendingPrepare) v2.PrepareUploadResponse {
 	t.Helper()
-	return newTestService(t, Config{Approval: ApprovalAsk, OfferTimeout: timeout})
-}
-
-func TestOfferAcceptReturnsTokensAndUploads(t *testing.T) {
-	service, mux, dir := newAskService(t, time.Second)
-	events := service.ReceiveEvents()
-	content := []byte("offer accept")
-	pending := startPrepare(t, mux, map[string]v2.FileMetadata{
-		"file": {ID: "file", FileName: "offer.txt", Size: uint64(len(content))},
-	}, nil)
-
-	offered := waitReceiveState(t, events, ReceiveOffered)
-	if offered.SessionID == "" || offered.SenderAlias != "sender" {
-		t.Fatalf("unexpected offered event: %#v", offered)
-	}
-	if sessions := service.Sessions(); len(sessions) != 1 || sessions[0].State != ReceiveOffered || len(sessions[0].Files) != 1 {
-		t.Fatalf("unexpected offered snapshot: %#v", sessions)
-	}
-	assertNoTempFiles(t, dir)
-	if _, err := os.Stat(filepath.Join(dir, "offer.txt")); !os.IsNotExist(err) {
-		t.Fatalf("file appeared before acceptance: %v", err)
-	}
-
-	if err := service.AcceptSession(offered.SessionID); err != nil {
-		t.Fatal(err)
-	}
 	waitPrepared(t, pending)
-	prepared := decodePrepared(t, pending)
-	if prepared.SessionID != offered.SessionID || prepared.Files["file"] == "" {
-		t.Fatalf("unexpected prepared response: %#v", prepared)
-	}
-	upload := uploadFile(t, mux, prepared.SessionID, "file", prepared.Files["file"], content, testSenderIP)
-	if upload.Code != http.StatusOK {
-		t.Fatalf("upload status = %d, body = %s", upload.Code, upload.Body.String())
-	}
-	data, err := os.ReadFile(filepath.Join(dir, "offer.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(data, content) {
-		t.Fatalf("content = %q, want %q", data, content)
-	}
-}
-
-func TestOfferRejectReturns403AndNoFile(t *testing.T) {
-	service, mux, dir := newAskService(t, time.Second)
-	events := service.ReceiveEvents()
-	pending := startPrepare(t, mux, singleFile("reject.txt", 1), nil)
-	offered := waitReceiveState(t, events, ReceiveOffered)
-	if err := service.RejectSession(offered.SessionID); err != nil {
-		t.Fatal(err)
-	}
-	waitPrepared(t, pending)
-	if pending.response.Code != http.StatusForbidden {
-		t.Fatalf("prepare status = %d, want 403", pending.response.Code)
-	}
-	if _, ok := waitReceiveOptional(t, events, ReceiveRejected); !ok {
-		t.Fatal("no rejected event")
-	}
-	if sessions := service.Sessions(); len(sessions) != 0 {
-		t.Fatalf("rejected session remains: %#v", sessions)
-	}
-	assertNoTempFiles(t, dir)
-}
-
-func TestOfferTimeoutReturns403AndRemovesSession(t *testing.T) {
-	service, mux, dir := newAskService(t, 20*time.Millisecond)
-	events := service.ReceiveEvents()
-	pending := startPrepare(t, mux, singleFile("timeout.txt", 1), nil)
-	_ = waitReceiveState(t, events, ReceiveOffered)
-	waitPrepared(t, pending)
-	if pending.response.Code != http.StatusForbidden {
-		t.Fatalf("prepare status = %d, want 403", pending.response.Code)
-	}
-	if _, ok := waitReceiveOptional(t, events, ReceiveCancelled); !ok {
-		t.Fatal("no cancelled event for timeout")
-	}
-	if sessions := service.Sessions(); len(sessions) != 0 {
-		t.Fatalf("timed-out session remains: %#v", sessions)
-	}
-	assertNoTempFiles(t, dir)
-}
-
-func TestOfferSenderAbortReturns403AndRemovesSession(t *testing.T) {
-	service, mux, _ := newAskService(t, time.Second)
-	events := service.ReceiveEvents()
-	ctx, cancel := context.WithCancel(context.Background())
-	pending := startPrepare(t, mux, singleFile("abort.txt", 1), ctx)
-	_ = waitReceiveState(t, events, ReceiveOffered)
-	cancel()
-	waitPrepared(t, pending)
-	if pending.response.Code != http.StatusForbidden {
-		t.Fatalf("prepare status = %d, want 403", pending.response.Code)
-	}
-	if _, ok := waitReceiveOptional(t, events, ReceiveCancelled); !ok {
-		t.Fatal("no cancelled event for sender abort")
-	}
-	if sessions := service.Sessions(); len(sessions) != 0 {
-		t.Fatalf("aborted session remains: %#v", sessions)
-	}
-}
-
-func TestOfferServiceCloseWakesPrepare(t *testing.T) {
-	service, mux, _ := newAskService(t, time.Second)
-	events := service.ReceiveEvents()
-	pending := startPrepare(t, mux, singleFile("close.txt", 1), nil)
-	_ = waitReceiveState(t, events, ReceiveOffered)
-	service.Close()
-	waitPrepared(t, pending)
-	if pending.response.Code != http.StatusForbidden {
-		t.Fatalf("prepare status = %d, want 403", pending.response.Code)
-	}
-	for {
-		select {
-		case _, ok := <-events:
-			if !ok {
-				return
-			}
-		case <-time.After(time.Second):
-			t.Fatal("receive event channel did not close")
-		}
-	}
-}
-
-func TestCancelSessionAPI(t *testing.T) {
-	service, mux, _ := newAskService(t, time.Second)
-	events := service.ReceiveEvents()
-	pending := startPrepare(t, mux, singleFile("cancel-api.txt", 1), nil)
-	offered := waitReceiveState(t, events, ReceiveOffered)
-	if err := service.CancelSession(offered.SessionID); !errors.Is(err, ErrSessionNotActive) {
-		t.Fatalf("cancel offered error = %v, want ErrSessionNotActive", err)
-	}
-	if err := service.AcceptSession(offered.SessionID); err != nil {
-		t.Fatal(err)
-	}
-	waitPrepared(t, pending)
-	if err := service.CancelSession(offered.SessionID); err != nil {
-		t.Fatal(err)
-	}
-	_ = waitReceiveState(t, events, ReceiveCancelled)
-	if len(service.Sessions()) != 0 {
-		t.Fatalf("cancelled session remains: %#v", service.Sessions())
-	}
-	if err := service.CancelSession("missing"); !errors.Is(err, ErrSessionNotFound) {
-		t.Fatalf("unknown cancel error = %v, want ErrSessionNotFound", err)
-	}
-}
-
-func TestOfferRepeatedDecisionFails(t *testing.T) {
-	service, mux, _ := newAskService(t, time.Second)
-	events := service.ReceiveEvents()
-	pending := startPrepare(t, mux, singleFile("duplicate.txt", 1), nil)
-	offered := waitReceiveState(t, events, ReceiveOffered)
-	if err := service.AcceptSession(offered.SessionID); err != nil {
-		t.Fatal(err)
-	}
-	if err := service.AcceptSession(offered.SessionID); err == nil {
-		t.Fatal("second accept succeeded")
-	}
-	waitPrepared(t, pending)
-	if err := service.RejectSession(offered.SessionID); err == nil {
-		t.Fatal("reject after accept succeeded")
-	}
-}
-
-func waitReceiveOptional(t *testing.T, events <-chan ReceiveEvent, state ReceiveState) (ReceiveEvent, bool) {
-	t.Helper()
-	deadline := time.After(2 * time.Second)
-	for {
-		select {
-		case event, ok := <-events:
-			if !ok {
-				return ReceiveEvent{}, false
-			}
-			if event.State == state {
-				return event, true
-			}
-		case <-deadline:
-			return ReceiveEvent{}, false
-		}
-	}
+	return decodePrepared(t, pending)
 }

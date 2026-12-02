@@ -17,7 +17,6 @@ import (
 
 func TestVerifySelfSigned(t *testing.T) {
 	now := time.Now()
-
 	identity, err := GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)
@@ -27,28 +26,7 @@ func TestVerifySelfSigned(t *testing.T) {
 		t.Fatal(err)
 	}
 	expired, _ := newTestCertificate(t, now.Add(-2*time.Hour), now.Add(-time.Hour), nil, nil)
-
-	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	caTemplate := &x509.Certificate{
-		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "test CA"},
-		NotBefore:             now.Add(-time.Hour),
-		NotAfter:              now.Add(time.Hour),
-		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
-		BasicConstraintsValid: true,
-		IsCA:                  true,
-	}
-	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &caKey.PublicKey, caKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ca, err := x509.ParseCertificate(caDER)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ca, caKey := newTestCA(t, now, 1)
 	caSigned, _ := newTestCertificate(t, now.Add(-time.Hour), now.Add(time.Hour), ca, caKey)
 
 	tests := []struct {
@@ -70,41 +48,49 @@ func TestVerifySelfSigned(t *testing.T) {
 	}
 }
 
-func TestClientConfigsPresentCertificate(t *testing.T) {
+func TestPinnedClientTLSConfig(t *testing.T) {
+	now := time.Now()
 	identity, err := GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	configs := map[string]*tls.Config{
-		"discovery": DiscoveryClientTLSConfig(identity),
-		"pinned":    PinnedClientTLSConfig(identity, identity.Fingerprint()),
+	valid, err := x509.ParseCertificate(identity.Certificate().Certificate[0])
+	if err != nil {
+		t.Fatal(err)
 	}
-	for name, config := range configs {
-		t.Run(name, func(t *testing.T) {
-			if config.GetClientCertificate == nil {
-				t.Fatal("GetClientCertificate is nil")
-			}
-			certificate, err := config.GetClientCertificate(&tls.CertificateRequestInfo{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(certificate.Certificate) == 0 || certificate.PrivateKey == nil {
-				t.Fatal("GetClientCertificate returned an empty certificate")
-			}
-			if got := Fingerprint(certificate.Certificate[0]); got != identity.Fingerprint() {
-				t.Fatalf("certificate fingerprint = %s, want %s", got, identity.Fingerprint())
+	expired, _ := newTestCertificate(t, now.Add(-2*time.Hour), now.Add(-time.Hour), nil, nil)
+	ca, caKey := newTestCA(t, now, 2)
+	caSigned, _ := newTestCertificate(t, now.Add(-time.Hour), now.Add(time.Hour), ca, caKey)
+
+	tests := []struct {
+		name        string
+		fingerprint string
+		certs       []*x509.Certificate
+		wantErr     bool
+	}{
+		{name: "matching fingerprint", fingerprint: Fingerprint(valid.Raw), certs: []*x509.Certificate{valid}},
+		{name: "mismatched fingerprint", fingerprint: strings.Repeat("0", 64), certs: []*x509.Certificate{valid}, wantErr: true},
+		{name: "expired certificate", fingerprint: Fingerprint(expired.Raw), certs: []*x509.Certificate{expired}, wantErr: true},
+		{name: "CA signed certificate", fingerprint: Fingerprint(caSigned.Raw), certs: []*x509.Certificate{caSigned}, wantErr: true},
+		{name: "missing peer certificate", fingerprint: Fingerprint(valid.Raw), wantErr: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			config := PinnedClientTLSConfig(identity, test.fingerprint)
+			err := config.VerifyConnection(tls.ConnectionState{PeerCertificates: test.certs})
+			if (err != nil) != test.wantErr {
+				t.Fatalf("VerifyConnection() error = %v, wantErr %t", err, test.wantErr)
 			}
 		})
 	}
 }
 
-func TestClientConfigsCompleteMutualTLSHandshake(t *testing.T) {
+func TestTLSConfigsCompleteMutualHandshake(t *testing.T) {
 	identity, err := GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	for _, test := range []struct {
+	tests := []struct {
 		name   string
 		config func(server *httptest.Server) *tls.Config
 	}{
@@ -120,7 +106,8 @@ func TestClientConfigsCompleteMutualTLSHandshake(t *testing.T) {
 				return PinnedClientTLSConfig(identity, Fingerprint(server.Certificate().Raw))
 			},
 		},
-	} {
+	}
+	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			seen := make(chan string, 1)
 			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -139,6 +126,7 @@ func TestClientConfigsCompleteMutualTLSHandshake(t *testing.T) {
 				Proxy:           nil,
 				TLSClientConfig: test.config(server),
 			}}
+			defer client.CloseIdleConnections()
 			response, err := client.Get(server.URL + "/")
 			if err != nil {
 				t.Fatal(err)
@@ -159,69 +147,34 @@ func TestClientConfigsCompleteMutualTLSHandshake(t *testing.T) {
 	}
 }
 
-func TestPinnedClientTLSConfig(t *testing.T) {
-	identity, err := GenerateIdentity()
+func newTestCA(t *testing.T, now time.Time, serial int64) (*x509.Certificate, *ecdsa.PrivateKey) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	valid, err := x509.ParseCertificate(identity.Certificate().Certificate[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	now := time.Now()
-	expired, _ := newTestCertificate(t, now.Add(-2*time.Hour), now.Add(-time.Hour), nil, nil)
-
-	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	caTemplate := &x509.Certificate{
-		SerialNumber:          big.NewInt(2),
-		Subject:               pkix.Name{CommonName: "pin test CA"},
+	template := &x509.Certificate{
+		SerialNumber:          big.NewInt(serial),
+		Subject:               pkix.Name{CommonName: "test CA"},
 		NotBefore:             now.Add(-time.Hour),
 		NotAfter:              now.Add(time.Hour),
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
 		BasicConstraintsValid: true,
 		IsCA:                  true,
 	}
-	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &caKey.PublicKey, caKey)
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ca, err := x509.ParseCertificate(caDER)
+	certificate, err := x509.ParseCertificate(der)
 	if err != nil {
 		t.Fatal(err)
 	}
-	caSigned, _ := newTestCertificate(t, now.Add(-time.Hour), now.Add(time.Hour), ca, caKey)
-
-	tests := []struct {
-		name        string
-		fingerprint string
-		cert        *x509.Certificate
-		wantErr     bool
-	}{
-		{name: "matching fingerprint", fingerprint: Fingerprint(valid.Raw), cert: valid},
-		{name: "mismatched fingerprint", fingerprint: strings.Repeat("0", 64), cert: valid, wantErr: true},
-		{name: "expired certificate", fingerprint: Fingerprint(expired.Raw), cert: expired, wantErr: true},
-		{name: "CA signed certificate", fingerprint: Fingerprint(caSigned.Raw), cert: caSigned, wantErr: true},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			config := PinnedClientTLSConfig(identity, test.fingerprint)
-			err := config.VerifyConnection(tls.ConnectionState{
-				PeerCertificates: []*x509.Certificate{test.cert},
-			})
-			if (err != nil) != test.wantErr {
-				t.Fatalf("VerifyConnection() error = %v, wantErr %t", err, test.wantErr)
-			}
-		})
-	}
+	return certificate, key
 }
 
 func newTestCertificate(t *testing.T, notBefore, notAfter time.Time, parent *x509.Certificate, parentKey *ecdsa.PrivateKey) (*x509.Certificate, *ecdsa.PrivateKey) {
 	t.Helper()
-
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)

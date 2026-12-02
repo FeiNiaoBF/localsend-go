@@ -6,70 +6,160 @@ import (
 	"testing"
 )
 
-func TestDecodePrepareUpload(t *testing.T) {
-	request := PrepareUploadRequest{
-		Info: testSenderInfo(),
-		Files: map[string]FileMetadata{
-			"file-a": {
-				ID:       "file-a",
-				FileName: "photo.png",
-				Size:     42,
-				FileType: "image/png",
-				SHA256:   strings.Repeat("a", 64),
-				Metadata: &FileMetadataDetails{Modified: "2026-01-01T12:00:00Z"},
-			},
-			"file-b": {
-				ID:       "file-b",
-				FileName: "notes.txt",
-				Size:     0,
-			},
+const validPrepareJSON = `{
+	"info": {
+		"alias": "sender",
+		"version": "2.2",
+		"deviceType": "headless",
+		"fingerprint": "sender",
+		"port": 53317,
+		"protocol": "http"
+	},
+	"files": {
+		"file-a": {
+			"id": "file-a",
+			"fileName": "photo.png",
+			"size": 42,
+			"fileType": "image/png",
+			"sha256": "` + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + `",
+			"metadata": {"modified": "2026-01-01T12:00:00Z"}
 		},
+		"file-b": {
+			"id": "file-b",
+			"fileName": "notes.txt",
+			"size": 0
+		}
 	}
-	encoded, err := json.Marshal(request)
-	if err != nil {
-		t.Fatal(err)
-	}
+}`
 
-	decoded, err := DecodePrepareUpload(encoded)
+func TestDecodePrepareUpload(t *testing.T) {
+	request, err := DecodePrepareUpload([]byte(validPrepareJSON))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(decoded.Files) != 2 {
-		t.Fatalf("files = %d, want 2", len(decoded.Files))
+	if request.Info.Fingerprint != "sender" || request.Info.Port != 53317 {
+		t.Errorf("info = %#v", request.Info)
 	}
-	file := decoded.Files["file-a"]
+	if len(request.Files) != 2 {
+		t.Fatalf("files = %d, want 2", len(request.Files))
+	}
+	file := request.Files["file-a"]
 	if file.FileName != "photo.png" || file.Size != 42 || file.FileType != "image/png" {
-		t.Errorf("decoded file = %#v", file)
+		t.Errorf("file-a = %#v", file)
 	}
-	if decoded.Info.Fingerprint != "sender" {
-		t.Errorf("fingerprint = %q, want sender", decoded.Info.Fingerprint)
+	if file.Metadata == nil || file.Metadata.Modified != "2026-01-01T12:00:00Z" {
+		t.Errorf("metadata = %#v, want modified timestamp", file.Metadata)
+	}
+	if empty := request.Files["file-b"]; empty.FileName != "notes.txt" || empty.Size != 0 {
+		t.Errorf("file-b = %#v", empty)
 	}
 }
 
 func TestDecodePrepareUploadRejectsInvalidFiles(t *testing.T) {
-	validSHA := strings.Repeat("0", 64)
+	sha := strings.Repeat("a", 64)
 	tests := []struct {
 		name string
-		file FileMetadata
+		info DeviceInfo
 		key  string
+		file FileMetadata
 	}{
-		{name: "missing name", file: FileMetadata{ID: "file", Size: 1}, key: "file"},
-		{name: "path separator", file: FileMetadata{ID: "file", FileName: "../evil", Size: 1}, key: "file"},
-		{name: "backslash", file: FileMetadata{ID: "file", FileName: `dir\evil`, Size: 1}, key: "file"},
-		{name: "dot", file: FileMetadata{ID: "file", FileName: ".", Size: 1}, key: "file"},
-		{name: "id mismatch", file: FileMetadata{ID: "other", FileName: "a.txt", Size: 1}, key: "file"},
-		{name: "short checksum", file: FileMetadata{ID: "file", FileName: "a.txt", Size: 1, SHA256: "abc"}, key: "file"},
-		{name: "non-hex checksum", file: FileMetadata{ID: "file", FileName: "a.txt", Size: 1, SHA256: strings.Repeat("z", 64)}, key: "file"},
-		{name: "control in name", file: FileMetadata{ID: "file", FileName: "a\x00b", Size: 1}, key: "file"},
-		{name: "valid", file: FileMetadata{ID: "file", FileName: "a.txt", Size: 1, SHA256: validSHA}, key: "file"},
+		{
+			name: "valid",
+			info: testSenderInfo(),
+			key:  "file",
+			file: FileMetadata{ID: "file", FileName: "a.txt", Size: 1, SHA256: sha},
+		},
+		{
+			name: "missing name",
+			info: testSenderInfo(),
+			key:  "file",
+			file: FileMetadata{ID: "file", Size: 1},
+		},
+		{
+			name: "forward slash",
+			info: testSenderInfo(),
+			key:  "file",
+			file: FileMetadata{ID: "file", FileName: "dir/evil", Size: 1},
+		},
+		{
+			name: "backslash",
+			info: testSenderInfo(),
+			key:  "file",
+			file: FileMetadata{ID: "file", FileName: `dir\evil`, Size: 1},
+		},
+		{
+			name: "dot",
+			info: testSenderInfo(),
+			key:  "file",
+			file: FileMetadata{ID: "file", FileName: ".", Size: 1},
+		},
+		{
+			name: "dot dot",
+			info: testSenderInfo(),
+			key:  "file",
+			file: FileMetadata{ID: "file", FileName: "..", Size: 1},
+		},
+		{
+			name: "control in name",
+			info: testSenderInfo(),
+			key:  "file",
+			file: FileMetadata{ID: "file", FileName: "a\x00b", Size: 1},
+		},
+		{
+			name: "id mismatch",
+			info: testSenderInfo(),
+			key:  "file",
+			file: FileMetadata{ID: "other", FileName: "a.txt", Size: 1},
+		},
+		{
+			name: "short checksum",
+			info: testSenderInfo(),
+			key:  "file",
+			file: FileMetadata{ID: "file", FileName: "a.txt", Size: 1, SHA256: "abc"},
+		},
+		{
+			name: "non-hex checksum",
+			info: testSenderInfo(),
+			key:  "file",
+			file: FileMetadata{ID: "file", FileName: "a.txt", Size: 1, SHA256: strings.Repeat("z", 64)},
+		},
+		{
+			name: "control in file type",
+			info: testSenderInfo(),
+			key:  "file",
+			file: FileMetadata{ID: "file", FileName: "a.txt", Size: 1, FileType: "a\x00b"},
+		},
+		{
+			name: "empty file id",
+			info: testSenderInfo(),
+			key:  "",
+			file: FileMetadata{ID: "", FileName: "a.txt", Size: 1},
+		},
+		{
+			name: "zero port",
+			info: func() DeviceInfo { info := testSenderInfo(); info.Port = 0; return info }(),
+			key:  "file",
+			file: FileMetadata{ID: "file", FileName: "a.txt", Size: 1},
+		},
+		{
+			name: "invalid info protocol",
+			info: func() DeviceInfo { info := testSenderInfo(); info.Protocol = "ftp"; return info }(),
+			key:  "file",
+			file: FileMetadata{ID: "file", FileName: "a.txt", Size: 1},
+		},
+		{
+			name: "empty info alias",
+			info: func() DeviceInfo { info := testSenderInfo(); info.Alias = ""; return info }(),
+			key:  "file",
+			file: FileMetadata{ID: "file", FileName: "a.txt", Size: 1},
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			request := PrepareUploadRequest{
-				Info:  testSenderInfo(),
+			encoded, err := json.Marshal(PrepareUploadRequest{
+				Info:  test.info,
 				Files: map[string]FileMetadata{test.key: test.file},
-			}
-			encoded, err := json.Marshal(request)
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -81,64 +171,55 @@ func TestDecodePrepareUploadRejectsInvalidFiles(t *testing.T) {
 				return
 			}
 			if err == nil {
-				t.Fatal("DecodePrepareUpload() accepted invalid file metadata")
+				t.Fatal("DecodePrepareUpload accepted invalid metadata")
 			}
 		})
 	}
 }
 
-func TestPrepareUploadAllowsMissingFingerprint(t *testing.T) {
+func TestDecodePrepareUploadAllowsEmptyFileMapAndMissingFingerprint(t *testing.T) {
 	info := testSenderInfo()
 	info.Fingerprint = ""
-	request := PrepareUploadRequest{Info: info, Files: map[string]FileMetadata{}}
-	encoded, err := json.Marshal(request)
+	encoded, err := json.Marshal(PrepareUploadRequest{Info: info, Files: map[string]FileMetadata{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := DecodePrepareUpload(encoded); err != nil {
-		t.Fatalf("DecodePrepareUpload() rejected an HTTPS-style request without a fingerprint: %v", err)
-	}
-}
-
-func TestDecodePrepareUploadAllowsEmptyFileMap(t *testing.T) {
-	request := PrepareUploadRequest{Info: testSenderInfo(), Files: map[string]FileMetadata{}}
-	encoded, err := json.Marshal(request)
+	request, err := DecodePrepareUpload(encoded)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("DecodePrepareUpload() rejected an HTTPS-style empty request: %v", err)
 	}
-	if _, err := DecodePrepareUpload(encoded); err != nil {
-		t.Fatalf("DecodePrepareUpload() error = %v", err)
+	if len(request.Files) != 0 {
+		t.Fatalf("files = %d, want 0", len(request.Files))
 	}
 }
 
 func TestDecodePrepareUploadResponse(t *testing.T) {
-	response := PrepareUploadResponse{
-		SessionID: "session",
-		Files:     map[string]string{"file-a": "token-a"},
+	tests := []struct {
+		name    string
+		input   string
+		wantErr bool
+	}{
+		{name: "valid", input: `{"sessionId":"session","files":{"file-a":"token-a"}}`},
+		{name: "empty session", input: `{"sessionId":""}`, wantErr: true},
+		{name: "empty token", input: `{"sessionId":"session","files":{"file":""}}`, wantErr: true},
+		{name: "empty file id", input: `{"sessionId":"session","files":{"":"token"}}`, wantErr: true},
 	}
-	encoded, err := json.Marshal(response)
-	if err != nil {
-		t.Fatal(err)
-	}
-	decoded, err := DecodePrepareUploadResponse(encoded)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if decoded.SessionID != "session" || decoded.Files["file-a"] != "token-a" {
-		t.Errorf("decoded response = %#v", decoded)
-	}
-}
-
-func TestDecodePrepareUploadResponseRejectsInvalidTokens(t *testing.T) {
-	tests := []string{
-		`{"sessionId":""}`,
-		`{"sessionId":"session","files":{"file":""}}`,
-		`{"sessionId":"session","files":{"":"token"}}`,
-	}
-	for _, input := range tests {
-		if _, err := DecodePrepareUploadResponse([]byte(input)); err == nil {
-			t.Errorf("DecodePrepareUploadResponse(%s) succeeded, want error", input)
-		}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			response, err := DecodePrepareUploadResponse([]byte(test.input))
+			if test.wantErr {
+				if err == nil {
+					t.Fatalf("DecodePrepareUploadResponse accepted invalid input: %#v", response)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if response.SessionID != "session" || response.Files["file-a"] != "token-a" {
+				t.Errorf("response = %#v", response)
+			}
+		})
 	}
 }
 

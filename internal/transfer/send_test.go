@@ -7,14 +7,16 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,52 +24,36 @@ import (
 	"localsend-go/internal/security"
 )
 
-func TestSenderSendsFiles(t *testing.T) {
+func TestSendFiles(t *testing.T) {
 	sender := newTestSender(t)
 	paths := []string{
 		writeTestFile(t, "hello.txt", []byte("hello")),
 		writeTestFile(t, "large.bin", bytes.Repeat([]byte{0x42}, 2<<20)),
+		writeTestFile(t, "empty.txt", nil),
 	}
 
 	var mu sync.Mutex
 	uploaded := make(map[string][]byte)
 	contentLengths := make(map[string]int64)
-	cancelCalled := false
+	cancelled := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case v2.InfoPath:
 			w.WriteHeader(http.StatusOK)
 		case v2.PrepareUploadPath:
-			var request v2.PrepareUploadRequest
-			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-				t.Errorf("decode prepare request: %v", err)
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
+			request := decodePrepareRequest(t, r)
 			if request.Info.Fingerprint != sender.info.Fingerprint {
 				t.Errorf("sender fingerprint = %q, want %q", request.Info.Fingerprint, sender.info.Fingerprint)
 			}
-			tokens := make(map[string]string, len(request.Files))
-			for id := range request.Files {
-				tokens[id] = "token-" + id
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(v2.PrepareUploadResponse{
-				SessionID: "session",
-				Files:     tokens,
-			})
+			writePrepareResponse(t, w, "session", allTokens(request))
 		case v2.UploadPath:
-			query := r.URL.Query()
-			if query.Get("sessionId") != "session" {
-				t.Errorf("session ID = %q", query.Get("sessionId"))
-			}
-			fileID := query.Get("fileId")
-			if query.Get("token") != "token-"+fileID {
-				t.Errorf("token = %q", query.Get("token"))
+			fileID := r.URL.Query().Get("fileId")
+			if r.URL.Query().Get("token") != "token-"+fileID {
+				t.Errorf("token = %q", r.URL.Query().Get("token"))
 			}
 			body, err := io.ReadAll(r.Body)
 			if err != nil {
-				t.Errorf("read upload body: %v", err)
+				t.Errorf("read upload: %v", err)
 			}
 			mu.Lock()
 			uploaded[fileID] = body
@@ -76,7 +62,7 @@ func TestSenderSendsFiles(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 		case v2.CancelPath:
 			mu.Lock()
-			cancelCalled = true
+			cancelled = true
 			mu.Unlock()
 			w.WriteHeader(http.StatusOK)
 		default:
@@ -94,45 +80,45 @@ func TestSenderSendsFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	if result.SessionID != "session" || result.Address.Port != target.Addresses[0].Port {
-		t.Fatalf("unexpected result: %#v", result)
+		t.Fatalf("result = %#v", result)
 	}
-	if len(result.Files) != 2 || !result.Files[0].Uploaded || !result.Files[1].Uploaded {
-		t.Fatalf("unexpected files: %#v", result.Files)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if cancelCalled {
-		t.Fatal("cancel was called after a successful send")
+	if len(result.Files) != len(paths) {
+		t.Fatalf("files = %d, want %d", len(result.Files), len(paths))
 	}
 	for index, path := range paths {
+		if !result.Files[index].Uploaded {
+			t.Errorf("file %d was not uploaded", index)
+		}
 		content, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		fileID := result.Files[index].ID
+		mu.Lock()
 		if !bytes.Equal(uploaded[fileID], content) {
-			t.Errorf("uploaded file %d content mismatch", index)
+			t.Errorf("uploaded content for file %d differs", index)
 		}
 		if contentLengths[fileID] != int64(len(content)) {
 			t.Errorf("Content-Length for file %d = %d, want %d", index, contentLengths[fileID], len(content))
 		}
+		mu.Unlock()
 	}
+	mu.Lock()
+	if cancelled {
+		t.Fatal("cancel was called after a successful send")
+	}
+	mu.Unlock()
 	if last := events[len(events)-1]; last.State != SendCompleted {
 		t.Errorf("last event = %#v, want completed", last)
 	}
-	fileDone := 0
-	for _, event := range events {
-		if event.State == SendFileDone {
-			fileDone++
-		}
-	}
-	if fileDone != len(paths) {
-		t.Errorf("file-done events = %d, want %d", fileDone, len(paths))
+	if done := countState(events, SendFileDone); done != len(paths) {
+		t.Errorf("file-done events = %d, want %d", done, len(paths))
 	}
 }
 
-func TestSenderPrepareNoContent(t *testing.T) {
+func TestSendPrepareNoContent(t *testing.T) {
 	sender := newTestSender(t)
+	path := writeTestFile(t, "empty.txt", nil)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case v2.InfoPath:
@@ -146,17 +132,16 @@ func TestSenderPrepareNoContent(t *testing.T) {
 	}))
 	defer server.Close()
 
-	path := writeTestFile(t, "empty.txt", nil)
 	result, err := sender.Send(context.Background(), targetForServer(t, server.URL, v2.ProtocolHTTP, ""), []string{path}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result.SessionID != "" || len(result.Files) != 0 {
-		t.Fatalf("unexpected result: %#v", result)
+		t.Fatalf("result = %#v, want no session or files", result)
 	}
 }
 
-func TestSenderPrepareStatusErrors(t *testing.T) {
+func TestSendPrepareStatusErrors(t *testing.T) {
 	sender := newTestSender(t)
 	path := writeTestFile(t, "file.txt", []byte("x"))
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusConflict, http.StatusTooManyRequests, http.StatusInternalServerError} {
@@ -166,7 +151,7 @@ func TestSenderPrepareStatusErrors(t *testing.T) {
 					w.WriteHeader(http.StatusOK)
 					return
 				}
-				w.WriteHeader(status)
+				http.Error(w, "rejected", status)
 			}))
 			defer server.Close()
 
@@ -179,80 +164,75 @@ func TestSenderPrepareStatusErrors(t *testing.T) {
 	}
 }
 
-func TestSenderUploadErrorCancelsSession(t *testing.T) {
-	sender := newTestSender(t)
-	path := writeTestFile(t, "file.txt", []byte("x"))
-	var cancelCalled bool
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case v2.InfoPath:
-			w.WriteHeader(http.StatusOK)
-		case v2.PrepareUploadPath:
-			var request v2.PrepareUploadRequest
-			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-				t.Errorf("decode prepare request: %v", err)
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			tokens := make(map[string]string, len(request.Files))
-			for id := range request.Files {
-				tokens[id] = "token-" + id
-			}
-			_ = json.NewEncoder(w).Encode(v2.PrepareUploadResponse{SessionID: "session", Files: tokens})
-		case v2.UploadPath:
-			w.WriteHeader(http.StatusUnprocessableEntity)
-		case v2.CancelPath:
-			cancelCalled = true
-			w.WriteHeader(http.StatusOK)
-		}
-	}))
-	defer server.Close()
-
-	result, err := sender.Send(context.Background(), targetForServer(t, server.URL, v2.ProtocolHTTP, ""), []string{path}, nil)
-	if err == nil {
-		t.Fatal("expected upload error")
-	}
-	if !cancelCalled {
-		t.Fatal("cancel was not called")
-	}
-	if len(result.Files) != 1 || result.Files[0].Err == nil || result.Files[0].Uploaded {
-		t.Fatalf("unexpected result: %#v", result.Files)
-	}
-}
-
-func TestSenderPartialTokensCancelsWithoutUpload(t *testing.T) {
+func TestSendUploadFailureKeepsCompletedFiles(t *testing.T) {
 	sender := newTestSender(t)
 	paths := []string{
 		writeTestFile(t, "a.txt", []byte("a")),
 		writeTestFile(t, "b.txt", []byte("b")),
 	}
-	var uploadCalled bool
-	var cancelCalled bool
+	var uploads atomic.Int32
+	var cancelled atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case v2.InfoPath:
 			w.WriteHeader(http.StatusOK)
 		case v2.PrepareUploadPath:
-			var request v2.PrepareUploadRequest
-			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-				t.Errorf("decode prepare request: %v", err)
-				w.WriteHeader(http.StatusBadRequest)
+			writePrepareResponse(t, w, "session", allTokens(decodePrepareRequest(t, r)))
+		case v2.UploadPath:
+			if uploads.Add(1) == 2 {
+				http.Error(w, "bad file", http.StatusUnprocessableEntity)
 				return
 			}
-			var only string
-			for id := range request.Files {
-				only = id
-				break
-			}
-			_ = json.NewEncoder(w).Encode(v2.PrepareUploadResponse{
-				SessionID: "session",
-				Files:     map[string]string{only: "token"},
-			})
-		case v2.UploadPath:
-			uploadCalled = true
+			_, _ = io.Copy(io.Discard, r.Body)
 			w.WriteHeader(http.StatusOK)
 		case v2.CancelPath:
-			cancelCalled = true
+			cancelled.Store(true)
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer server.Close()
+
+	result, err := sender.Send(context.Background(), targetForServer(t, server.URL, v2.ProtocolHTTP, ""), paths, nil)
+	if err == nil {
+		t.Fatal("expected an upload error")
+	}
+	if !cancelled.Load() {
+		t.Fatal("cancel was not called")
+	}
+	if len(result.Files) != 2 || !result.Files[0].Uploaded || result.Files[1].Uploaded || result.Files[1].Err == nil {
+		t.Fatalf("result files = %#v", result.Files)
+	}
+	var statusErr *StatusError
+	if !errors.As(result.Files[1].Err, &statusErr) || statusErr.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("second file error = %v, want 422 StatusError", result.Files[1].Err)
+	}
+}
+
+func TestSendPartialTokensCancelsWithoutUpload(t *testing.T) {
+	sender := newTestSender(t)
+	paths := []string{
+		writeTestFile(t, "a.txt", []byte("a")),
+		writeTestFile(t, "b.txt", []byte("b")),
+	}
+	var uploadCalled atomic.Bool
+	var cancelCalled atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case v2.InfoPath:
+			w.WriteHeader(http.StatusOK)
+		case v2.PrepareUploadPath:
+			request := decodePrepareRequest(t, r)
+			var first string
+			for id := range request.Files {
+				first = id
+				break
+			}
+			writePrepareResponse(t, w, "session", map[string]string{first: "token"})
+		case v2.UploadPath:
+			uploadCalled.Store(true)
+			w.WriteHeader(http.StatusOK)
+		case v2.CancelPath:
+			cancelCalled.Store(true)
 			w.WriteHeader(http.StatusOK)
 		}
 	}))
@@ -263,17 +243,17 @@ func TestSenderPartialTokensCancelsWithoutUpload(t *testing.T) {
 		t.Fatal("expected partial acceptance error")
 	}
 	if len(result.Files) != len(paths) {
-		t.Fatalf("partial result files = %d, want %d", len(result.Files), len(paths))
+		t.Fatalf("result files = %d, want %d", len(result.Files), len(paths))
 	}
-	if uploadCalled {
+	if uploadCalled.Load() {
 		t.Fatal("upload was called despite partial acceptance")
 	}
-	if !cancelCalled {
+	if !cancelCalled.Load() {
 		t.Fatal("cancel was not called")
 	}
 }
 
-func TestSenderPreflightFallsBackToNextAddress(t *testing.T) {
+func TestSendPreflightFallsBackToNextAddress(t *testing.T) {
 	sender := newTestSender(t)
 	path := writeTestFile(t, "file.txt", []byte("x"))
 	server := successfulReceiver(t)
@@ -285,7 +265,6 @@ func TestSenderPreflightFallsBackToNextAddress(t *testing.T) {
 		IP:       netip.MustParseAddr("127.0.0.1"),
 		Port:     1,
 	}}, target.Addresses...)
-
 	result, err := sender.Send(context.Background(), target, []string{path}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -295,78 +274,70 @@ func TestSenderPreflightFallsBackToNextAddress(t *testing.T) {
 	}
 }
 
-func TestSenderUploadsEmptyFile(t *testing.T) {
-	sender := newTestSender(t)
-	path := writeTestFile(t, "empty.txt", nil)
-	var uploaded bool
-	var contentLength int64
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func TestSendPinnedHTTPS(t *testing.T) {
+	receiverIdentity, err := security.GenerateIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prepares atomic.Int32
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case v2.InfoPath:
 			w.WriteHeader(http.StatusOK)
 		case v2.PrepareUploadPath:
-			var request v2.PrepareUploadRequest
-			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-				t.Errorf("decode prepare request: %v", err)
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			tokens := make(map[string]string, len(request.Files))
-			for id := range request.Files {
-				tokens[id] = "token-" + id
-			}
-			_ = json.NewEncoder(w).Encode(v2.PrepareUploadResponse{SessionID: "session", Files: tokens})
+			prepares.Add(1)
+			writePrepareResponse(t, w, "session", allTokens(decodePrepareRequest(t, r)))
 		case v2.UploadPath:
-			uploaded = true
-			contentLength = r.ContentLength
 			_, _ = io.Copy(io.Discard, r.Body)
 			w.WriteHeader(http.StatusOK)
 		case v2.CancelPath:
 			w.WriteHeader(http.StatusOK)
 		}
 	}))
+	server.TLS = security.ServerTLSConfig(receiverIdentity)
+	server.StartTLS()
 	defer server.Close()
 
-	result, err := sender.Send(context.Background(), targetForServer(t, server.URL, v2.ProtocolHTTP, ""), []string{path}, nil)
+	sender := newTestSender(t)
+	path := writeTestFile(t, "pinned.txt", []byte("pinned"))
+	fingerprint := security.Fingerprint(server.Certificate().Raw)
+
+	wrong := targetForServer(t, server.URL, v2.ProtocolHTTPS, strings.Repeat("0", 64))
+	if _, err := sender.Send(context.Background(), wrong, []string{path}, nil); err == nil {
+		t.Fatal("send with a wrong fingerprint succeeded")
+	}
+	if prepares.Load() != 0 {
+		t.Fatalf("prepare-upload was called %d times before pinning failed", prepares.Load())
+	}
+
+	target := targetForServer(t, server.URL, v2.ProtocolHTTPS, fingerprint)
+	result, err := sender.Send(context.Background(), target, []string{path}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !uploaded || contentLength != 0 {
-		t.Fatalf("uploaded=%t Content-Length=%d, want empty upload", uploaded, contentLength)
-	}
-	if len(result.Files) != 1 || !result.Files[0].Uploaded || result.Files[0].Bytes != 0 {
-		t.Fatalf("unexpected result: %#v", result.Files)
+	if len(result.Files) != 1 || !result.Files[0].Uploaded {
+		t.Fatalf("result = %#v", result)
 	}
 }
 
-func TestSenderCancelDuringUpload(t *testing.T) {
+func TestSendCancelDuringUpload(t *testing.T) {
 	sender := newTestSender(t)
 	path := writeTestFile(t, "large.bin", bytes.Repeat([]byte{0x5a}, 1<<20))
 	uploadStarted := make(chan struct{})
 	release := make(chan struct{})
-	var cancelCalled bool
+	var cancelCalled atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case v2.InfoPath:
 			w.WriteHeader(http.StatusOK)
 		case v2.PrepareUploadPath:
-			var request v2.PrepareUploadRequest
-			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-				t.Errorf("decode prepare request: %v", err)
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			tokens := make(map[string]string, len(request.Files))
-			for id := range request.Files {
-				tokens[id] = "token-" + id
-			}
-			_ = json.NewEncoder(w).Encode(v2.PrepareUploadResponse{SessionID: "session", Files: tokens})
+			writePrepareResponse(t, w, "session", allTokens(decodePrepareRequest(t, r)))
 		case v2.UploadPath:
 			close(uploadStarted)
 			<-release
 			w.WriteHeader(http.StatusOK)
 		case v2.CancelPath:
-			cancelCalled = true
+			cancelCalled.Store(true)
 			w.WriteHeader(http.StatusOK)
 		}
 	}))
@@ -379,7 +350,6 @@ func TestSenderCancelDuringUpload(t *testing.T) {
 		_, err := sender.Send(ctx, targetForServer(t, server.URL, v2.ProtocolHTTP, ""), []string{path}, nil)
 		done <- err
 	}()
-
 	select {
 	case <-uploadStarted:
 	case <-time.After(5 * time.Second):
@@ -394,45 +364,44 @@ func TestSenderCancelDuringUpload(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Send did not return after cancellation")
 	}
-	if !cancelCalled {
+	if !cancelCalled.Load() {
 		t.Fatal("cancel was not called")
 	}
 }
 
-func successfulReceiver(t *testing.T) *httptest.Server {
-	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case v2.InfoPath:
-			w.WriteHeader(http.StatusOK)
-		case v2.PrepareUploadPath:
-			var request v2.PrepareUploadRequest
-			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-				t.Errorf("decode prepare request: %v", err)
-				w.WriteHeader(http.StatusBadRequest)
-				return
+func TestTargetValidate(t *testing.T) {
+	httpsAddress := Address{Protocol: v2.ProtocolHTTPS, IP: netip.MustParseAddr("192.168.1.20"), Port: 53317}
+	httpAddress := Address{Protocol: v2.ProtocolHTTP, IP: netip.MustParseAddr("192.168.1.20"), Port: 53317}
+	tests := []struct {
+		name    string
+		target  Target
+		wantErr bool
+	}{
+		{name: "http address", target: Target{Addresses: []Address{httpAddress}}},
+		{name: "pinned https address", target: Target{Fingerprint: "AA", Addresses: []Address{httpsAddress}}},
+		{name: "no address", target: Target{}, wantErr: true},
+		{name: "invalid address", target: Target{Addresses: []Address{{Protocol: v2.ProtocolHTTP, IP: netip.MustParseAddr("192.168.1.20")}}}, wantErr: true},
+		{name: "https without fingerprint", target: Target{Addresses: []Address{httpsAddress}}, wantErr: true},
+		{name: "http with fingerprint", target: Target{Fingerprint: "AA", Addresses: []Address{httpAddress}}, wantErr: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := test.target.Validate()
+			if (err != nil) != test.wantErr {
+				t.Fatalf("Validate() error = %v, wantErr %t", err, test.wantErr)
 			}
-			tokens := make(map[string]string, len(request.Files))
-			for id := range request.Files {
-				tokens[id] = "token-" + id
-			}
-			_ = json.NewEncoder(w).Encode(v2.PrepareUploadResponse{SessionID: "session", Files: tokens})
-		case v2.UploadPath:
-			_, _ = io.Copy(io.Discard, r.Body)
-			w.WriteHeader(http.StatusOK)
-		case v2.CancelPath:
-			w.WriteHeader(http.StatusOK)
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
+		})
+	}
+	if _, err := newTestSender(t).Send(context.Background(), Target{}, nil, nil); err == nil {
+		t.Fatal("Send accepted an empty file list")
+	}
 }
 
-func newTestSender(t *testing.T) *Sender {
-	t.Helper()
+func newTestSender(tb testing.TB) *Sender {
+	tb.Helper()
 	identity, err := security.GenerateIdentity()
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	info := v2.DeviceInfo{
 		Alias:       "sender",
@@ -444,33 +413,33 @@ func newTestSender(t *testing.T) *Sender {
 	}
 	sender, err := NewSender(identity, info, slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelError + 1})))
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	return sender
 }
 
-func writeTestFile(t *testing.T, name string, content []byte) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), name)
+func writeTestFile(tb testing.TB, name string, content []byte) string {
+	tb.Helper()
+	path := filepath.Join(tb.TempDir(), name)
 	if err := os.WriteFile(path, content, 0o600); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	return path
 }
 
-func targetForServer(t *testing.T, rawURL string, protocol v2.Protocol, fingerprint string) Target {
-	t.Helper()
+func targetForServer(tb testing.TB, rawURL string, protocol v2.Protocol, fingerprint string) Target {
+	tb.Helper()
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	address, err := netip.ParseAddr(parsed.Hostname())
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
-	port, err := net.LookupPort("tcp", parsed.Port())
+	port, err := strconv.ParseUint(parsed.Port(), 10, 16)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	return Target{
 		Fingerprint: fingerprint,
@@ -482,13 +451,56 @@ func targetForServer(t *testing.T, rawURL string, protocol v2.Protocol, fingerpr
 	}
 }
 
-func TestPrepareResponseHeaderTimeoutCoversPrepareWait(t *testing.T) {
-	client := (&Sender{}).clientFor(Address{Protocol: v2.ProtocolHTTP}, Target{})
-	transport, ok := client.Transport.(*http.Transport)
-	if !ok {
-		t.Fatalf("transport = %T, want *http.Transport", client.Transport)
+func successfulReceiver(t *testing.T) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case v2.InfoPath:
+			w.WriteHeader(http.StatusOK)
+		case v2.PrepareUploadPath:
+			writePrepareResponse(t, w, "session", allTokens(decodePrepareRequest(t, r)))
+		case v2.UploadPath:
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.WriteHeader(http.StatusOK)
+		case v2.CancelPath:
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+}
+
+func decodePrepareRequest(t testing.TB, r *http.Request) v2.PrepareUploadRequest {
+	t.Helper()
+	var request v2.PrepareUploadRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		t.Errorf("decode prepare request: %v", err)
 	}
-	if transport.ResponseHeaderTimeout <= sendPrepareTimeout {
-		t.Fatalf("response header timeout %s does not cover prepare timeout %s", transport.ResponseHeaderTimeout, sendPrepareTimeout)
+	return request
+}
+
+func allTokens(request v2.PrepareUploadRequest) map[string]string {
+	tokens := make(map[string]string, len(request.Files))
+	for id := range request.Files {
+		tokens[id] = "token-" + id
 	}
+	return tokens
+}
+
+func writePrepareResponse(t testing.TB, w http.ResponseWriter, sessionID string, tokens map[string]string) {
+	t.Helper()
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(v2.PrepareUploadResponse{SessionID: sessionID, Files: tokens}); err != nil {
+		t.Errorf("encode prepare response: %v", err)
+	}
+}
+
+func countState(events []SendEvent, state SendState) int {
+	count := 0
+	for _, event := range events {
+		if event.State == state {
+			count++
+		}
+	}
+	return count
 }

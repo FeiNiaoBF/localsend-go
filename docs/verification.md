@@ -250,7 +250,8 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 本机复现了 Ubuntu 交叉构建命令和 PE 校验，结果为 `PE subsystem 2 (GUI)`；Windows PowerShell 形式也在本机跑通。`go test -tags mygo ./cmd/desktop -count=1` 为 7 passed。
 - CI 只能证明构建、链接参数和桌面配置测试；窗口层级、托盘、文件对话框和实际接收仍需 Windows 实机 smoke，不能由 CI 冒充。
 - 未覆盖：Windows runner 上的 GUI 启动 smoke；安装包、代码签名和发布产物流水线仍未实现。
-- 说明：S4 未改 Go 源码；本段新增的 CI 运行结果在推送后补充。
+- CI：commit `8eb8ad8`，[run 46992183942](https://github.com/FeiNiaoBF/localsend-go/actions/runs/46992183942)；Ubuntu 的 Format/Vet/Race/Build/交叉编译/Windows GUI 步骤和 `windows-latest` 的桌面测试/GUI 构建均通过。
+- 说明：S4 未改 Go 源码。
 
 ## 21. 记录规则
 

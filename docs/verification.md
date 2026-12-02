@@ -1,6 +1,6 @@
 # 验证记录
 
-**最近更新：** 2026-11-29
+**最近更新：** 2026-12-02
 **实测环境：** Windows 11 x64，Go 1.27.3  
 **交叉编译环境：** 同一主机，仅编译，未运行
 
@@ -27,6 +27,12 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 | 2026-11-29 | 本机构建 | `go build ./...` | 通过 |
 | 2026-11-29 | Linux 交叉编译 | `GOOS=linux go build ./...` | 通过 |
 | 2026-11-29 | macOS 交叉编译 | `GOOS=darwin go build ./...` | 通过 |
+| 2026-12-02 | MyGo 升级后测试 | `go test ./... -count=1`、`go test -tags mygo ./cmd/desktop -count=1` | 167 passed；6 passed |
+| 2026-12-02 | MyGo 升级后构建 | `go build ./...`、`go build -tags mygo ./cmd/desktop` | 通过 |
+| 2026-12-02 | MyGo 升级后交叉编译 | `GOOS=linux GOARCH=amd64`、`GOOS=darwin GOARCH=arm64` 的 `go build ./...` | 通过 |
+| 2026-12-02 | 测试重构后核心检查 | `gofmt -l .`、`go vet ./...`、`go test ./... -count=1`、`go test -short ./... -count=1`、`go build ./...` | gofmt/vet 无输出；229 passed（`-short` 219 passed，跳过 multicast 集成），7 个包；构建通过 |
+| 2026-12-02 | 测试重构后桌面检查 | `go test -tags mygo ./cmd/desktop -count=1`、`go build -tags mygo ./cmd/desktop` | 7 passed；构建通过 |
+| 2026-12-02 | MyGo 升级后桌面 smoke | 运行 `bin/localsend-go-desktop.exe`，打开设置和文件选择器 | 窗口与首页正常；设置、文件选择器可用；未测收发 |
 
 测试计数只在本表维护；功能文档不再重复具体数量。测试数量变化时更新本行，不需要改其他文档。
 
@@ -100,7 +106,7 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 取消与完成按会话状态锁和会话级事件锁序列化：取消先赢时不发布、不发该会话后续事件；所有文件已终态后完成优先，迟到的取消不产生 `cancelled`。
 - CLI 参数、日志和 `-accept` 行为保持不变。
 
-新增测试覆盖事件顺序、文件失败、取消、过期、服务关闭、通道满时快照恢复、取消/完成并发线性化、accepted 在取消后不再发送、取消后的文件事件抑制、多文件取消事件顺序、Removed 事件在目标解析中的处理，以及 app 级真实 HTTP 接收事件。事件转换和发送按 session 级 `eventMu` 序列化。当前 `go test ./... -count=1` 为 167 passed，`go vet ./...` 干净，`gofmt -l internal cmd` 无输出。
+新增测试覆盖事件顺序、文件失败、取消、过期、服务关闭、通道满时快照恢复、取消/完成并发线性化、accepted 在取消后不再发送、取消后的文件事件抑制、多文件取消事件顺序、Removed 事件在目标解析中的处理，以及 app 级真实 HTTP 接收事件。事件转换和发送按 session 级 `eventMu` 序列化。当时 `go test ./... -count=1`、`go vet ./...` 和格式检查通过。
 
 ## 7. S12 接收逐次授权核心
 
@@ -110,7 +116,7 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - `OfferTimeout` 默认 30 秒，测试使用短超时；发送端 `sendPrepareTimeout` 为 40 秒，transport `ResponseHeaderTimeout` 为 45 秒。
 - transfer 测试覆盖接受、拒绝、超时、发送方断开、服务关闭、重复命令、接受前无 Token/无临时文件，以及 prepare 响应头超时覆盖关系。
 
-当前 `go test ./... -count=1` 为 167 passed。官方客户端手工接受/拒绝尚未覆盖；MyGo UI 见 S15。
+当时 `go test ./... -count=1` 通过。官方客户端手工接受/拒绝尚未覆盖；MyGo UI 见 S15。
 
 ## 8. S13 app 接收命令
 
@@ -120,7 +126,7 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - app 事件常量补齐 `ReceiveOffered`、`ReceiveRejected`。
 - rejected/cancelled 会话不保留在 `Sessions()` 中；UI 通过事件观察终态，或重新读取快照。
 
-新增 app 级真实 HTTP 测试覆盖 accept 后上传、reject、timeout、accepted/活动上传 cancel、接收禁用、legacy deny 和 app 错误类型。当前 `go test ./... -count=1` 为 167 passed；官方客户端手工接受/拒绝仍未验证；CLI ask 端到端见 S14，MyGo UI 见 S15。
+新增 app 级真实 HTTP 测试覆盖 accept 后上传、reject、timeout、accepted/活动上传 cancel、接收禁用、legacy deny 和 app 错误类型。当时 `go test ./... -count=1` 通过；官方客户端手工接受/拒绝仍未验证；CLI ask 端到端见 S14，MyGo UI 见 S15。
 
 ## 9. S14 CLI -ask
 
@@ -129,7 +135,7 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 多个 offer 串行排队；取消、拒绝和超时由 app 事件驱动，不阻塞 CLI 事件消费。
 - 默认拒绝和 `-accept` 自动接受保持不变；CLI 仍没有 PIN、部分接受或 UI。
 
-新增 CLI ask 测试覆盖 accept、reject、EOF、flag 校验、Sessions 快照恢复和真实 app HTTP 端到端。当前 `go test ./... -count=1` 为 167 passed；官方客户端手工 ask 尚未验证；MyGo UI 见 S15。
+新增 CLI ask 测试覆盖 accept、reject、EOF、flag 校验、Sessions 快照恢复和真实 app HTTP 端到端。当时 `go test ./... -count=1` 通过；官方客户端手工 ask 尚未验证；MyGo UI 见 S15。
 
 ## 10. S15 MyGo native UI 能力
 
@@ -154,8 +160,8 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 ## 12. S17 CI 与收尾
 
 - 新增 `.github/workflows/ci.yml`：gofmt、vet、`go test -race ./...`、标准构建、Linux/macOS 交叉编译、MyGo 桌面构建和桌面配置测试。
-- MyGo 使用远程模块 `github.com/egoist/mygo v0.7.4`，`go.mod` 没有本地 `replace`；CI 不需要额外私有依赖。
-- 本地已验证 `gofmt -l .`、`go vet ./...`、`go test ./... -count=1`（167 passed）、桌面配置测试（6 passed）、`go build -tags mygo ./cmd/desktop` 以及 Linux MyGo 交叉构建。Windows 本机 CGO 不可用，未在本机执行 `-race`；CI 的 Ubuntu 步骤显式设置 `CGO_ENABLED=1`。
+- MyGo 使用远程模块 `github.com/egoist/mygo v0.11.0`（2026-12-02 从 v0.7.4 升级，见 S0），`go.mod` 没有本地 `replace`；CI 不需要额外私有依赖。
+- 本地已验证 `gofmt -l .`、`go vet ./...`、`go test ./... -count=1`、桌面配置测试、`go build -tags mygo ./cmd/desktop` 以及 Linux MyGo 交叉构建；数量记录见第 2 节表格。Windows 本机 CGO 不可用，未在本机执行 `-race`；CI 的 Ubuntu 步骤显式设置 `CGO_ENABLED=1`。
 - 2026-11-29 首次 GitHub Actions 运行：commit `01d5a78`，[run 46276110663](https://github.com/FeiNiaoBF/localsend-go/actions/runs/46276110663) 用时 1m33s，Format、Vet、Race Test、Build、Linux/macOS 交叉编译、MyGo 桌面构建和配置测试全部通过。仅有 `actions/checkout@v4` / `actions/setup-go@v5` 的 Node.js 20 弃用警告，不是失败。
 
 ## 13. S18 桌面错误态与恢复加固
@@ -165,17 +171,36 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 已选文件在发送前重新校验；文件被删除或移动时标记为不可用并拒绝发起，用户可单独移除后重试。
 - 接收 offer 使用 `offerID` 跟踪当前模态框；多个待处理请求按快照顺序处理，取消、失败或超时会关闭失效请求并显示轻量提示。
 - 配置加载继续在启动时校验并创建自定义接收目录，保存的别名、目录和 `ask` / `auto` / `deny` 策略会传入 `app.NewUI`。
-- 本次检查：`gofmt -l ./cmd/desktop` 无输出，`go vet ./...` 通过，`go test ./... -count=1` 为 167 passed，`go test -tags mygo ./cmd/desktop -count=1` 为 6 passed，`go build -tags mygo ./cmd/desktop` 通过。
+- 本次检查：`gofmt -l ./cmd/desktop` 无输出，`go vet ./...` 通过，`go test ./... -count=1`、`go test -tags mygo ./cmd/desktop -count=1` 和 `go build -tags mygo ./cmd/desktop` 均通过；数量记录见第 2 节表格。
 
 ## 14. S19 本地传输基准与分配优化
 
-- 新增 `internal/transfer/send_benchmark_test.go` 的 `BenchmarkSenderSendFile`，覆盖 1 MiB、16 MiB、64 MiB 文件；测量包括 SHA-256 预处理、`prepare-upload`、HTTP 上传和进度事件，接收端丢弃请求体，因此数值代表发送端与协议开销，不包含 TLS 和磁盘落盘。
+- 新增 `internal/transfer/send_benchmark_test.go` 的 `BenchmarkSenderSendFile`，S20 重构前覆盖 1 MiB、16 MiB、64 MiB 文件；S20 后保留 8 MiB 单档。测量包括 SHA-256 预处理、`prepare-upload`、HTTP 上传和进度事件，接收端丢弃请求体，因此数值代表发送端与协议开销，不包含 TLS 和磁盘落盘。下列历史数值来自重构前的三档基准，不能与当前单档结果直接比较。
 - 运行：`go test -run '^$' -bench 'BenchmarkSenderSendFile' -benchmem -count=3 ./internal/transfer`。
 - Windows 本机基线约 669 至 737 MB/s，约 235 KB/op、457 allocs/op；将 128 KiB 文件哈希缓冲区放入 `sync.Pool` 后约 741 至 761 MB/s、140 至 162 KB/op、约 458 allocs/op。吞吐提升在本地波动范围内，分配量约减少 35%，没有支持“100 倍提速”的数据。
 - 试过把哈希缓冲区扩大到 1 MiB；吞吐没有稳定提升，B/op 反而增加，已回退到 128 KiB。
 - 该 benchmark 不替代真实 LAN、TLS、磁盘和官方客户端联调证据。
 
-## 15. 记录规则
+## 15. S0 MyGo v0.11.0 升级
+
+- 2026-12-02 将 `github.com/egoist/mygo` 从 v0.7.4 升级到 v0.11.0；源码未改，`go.mod` 只改版本，`go.sum` 替换 MyGo 的两行校验和。
+- 升级原因：S1 需要托盘，v0.8.0 修复了 Windows 11 托盘菜单；v0.7.4 没有 `Power.KeepRunning`，v0.9.0 起提供，v0.11.0 修复了 Windows 上应用不可见时在 `KeepRunning` 下仍被降速的问题。
+- 检查：`gofmt -l .` 无输出；`go vet ./...` 通过；`go test ./... -count=1`、`go test -tags mygo ./cmd/desktop -count=1`、`go build ./...`、`go build -tags mygo ./cmd/desktop`、Linux amd64 和 Darwin arm64 交叉编译均通过；数量记录见第 2 节表格。
+- 桌面 smoke：运行 `bin/localsend-go-desktop.exe`，窗口标题 `LocalSend Go`，首页正常渲染；设置弹窗和原生文件选择器均可打开，关闭窗口后进程退出。
+- 未覆盖：本次 smoke 没有执行发送、接收、设置保存或托盘（S1 尚未实现）；Windows Firewall 对新的 exe 路径弹出提示，本次选择取消，因此该二进制的网络收发未验证。升级前的发送、接收和设备发现证据见 S15、S16、S18，不能自动等同于 v0.11.0 的结果。
+- v0.11.0 重做了 native UI 的元素身份；本次只验证启动、首页、设置和文件选择器，完整 UI 回归留到 S1 实机检查。
+
+## 16. S20 测试套件重构
+
+- 2026-12-02 重写协议、发现、安全、HTTP 服务、传输、app、CLI 和桌面配置测试：按公开 seam 组织，覆盖协议解码、device store、TLS 信任、HTTP 服务、接收/发送协议、app 组合、CLI ask、桌面配置和桌面导入门禁。
+- 删除实现耦合测试：session 状态机、直接调用 `expire`、注入事件通道、`wrapListener`、`clientFor` 超时字段检查，以及重复的 CLI→app ask 端到端测试。
+- 保留最小 multicast 端到端（发现、接收、发送）；`go test -short ./...` 跳过这些集成用例。
+- 发送基准合并为一个 8 MiB 单档；基准只用于本地性能观察，不替代 LAN/TLS/官方客户端证据。
+- 生产代码未改；变更仅包含测试文件和本页。
+- 检查：`gofmt -l .` 无输出；`go vet ./...` 通过；`go test ./... -count=1`、`go test -short ./... -count=1`、`go build ./...`、`go test -tags mygo ./cmd/desktop -count=1`、`go build -tags mygo ./cmd/desktop` 均通过；数量见第 2 节表格。
+- 本机未执行 `-race`：Windows 环境没有 gcc（`CGO_ENABLED=1 go test -race ./...` 报 `C compiler "gcc" not found`）；CI 的 Race Test 仍然覆盖。
+
+## 17. 记录规则
 
 - 每次执行检查后更新日期、命令、环境和结果；无法执行的项目保持明确标注。
 - 不在 README 或功能文档里另写一份测试计数或命令结果；这些文档链接到本页。

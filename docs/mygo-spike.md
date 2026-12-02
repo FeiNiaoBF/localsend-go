@@ -5,6 +5,8 @@
 **入口：** `cmd/desktop`（`//go:build mygo`，不进入普通 CLI 构建）；spike 通过 `app.NewUI` 启动，只导入 `internal/app`。
 **后续状态：** 本页保留能力验证记录；`cmd/desktop` 已在该验证基础上重构为 MyGo native 桌面 MVP 首页。
 
+**依赖版本：** 本页观察在 MyGo v0.7.4 下完成；2026-12-02 已升级到 v0.11.0，升级验证见[验证记录](verification.md) S0。
+
 ## 结论
 
 MyGo **native UI** 可以打开窗口、绘制 Go 定义的控件，打开系统文件选择对话框并接收返回路径，也完成了 `offered → Accept/Reject` 的接收确认，以及发送进度显示和 `Cancel send`。当前证据足以认为 native UI 是可行的阶段 2 方向；发现列表驱动发送、错误状态、托盘和跨平台仍需验证。

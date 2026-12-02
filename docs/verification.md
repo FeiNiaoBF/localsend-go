@@ -1,6 +1,6 @@
 # 验证记录
 
-**最近更新：** 2026-12-02
+**最近更新：** 2026-12-03
 **实测环境：** Windows 11 x64，Go 1.27.3  
 **交叉编译环境：** 同一主机，仅编译，未运行
 
@@ -45,7 +45,7 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 | 发送 | 固定 TLS 指纹、HTTP 发送、多文件、空文件、2 MiB 文件、`Content-Length`、进度/完成事件、`prepare-upload` 的 200/204/401/403/409/429/500、上传取消、422 后取消、部分 Token 拒绝、预检回退、错误指纹在 prepare 前失败、Go 对 Go HTTPS 上传；官方 CLI 显式 URL 与 alias 小文件发送；桌面首页从设备卡片发起 HTTP 发送并显示进度/速率/取消 | PIN、并行上传、断点续传、总上传超时、挂死连接、大文件官方矩阵、桌面端完整错误矩阵 |
 | 安全 | 自签名校验、指纹匹配与不匹配、过期证书、CA 签发证书拒绝、真实 mTLS 握手客户端证书出示 | 真实中间人、证书轮换流程、UI 信任确认 |
 | CLI | 2026-11-21 官方 GUI 发送 1 KiB、官方 CLI 发送空文件/100 MiB/拒绝/取消/HTTP 混合协议均通过；2026-11-19 默认 discover、`send` 显式 HTTPS URL 和 alias 对官方 CLI 小文件发送通过 | Linux 终端、PIN、官方错误矩阵 |
-| 桌面 | Windows MyGo native 首页：文件选择、设备卡片发送、进度/速率、取消、接收 Accept/Reject、设置持久化 | 托盘、安装包、Linux/macOS 实机、正式产品化 |
+| 桌面 | Windows MyGo native 首页：文件选择、设备卡片发送、进度/速率、取消、接收 Accept/Reject、设置持久化、关闭到托盘和后台接收 | 安装包、Linux/macOS 实机、正式产品化 |
 
 ## 4. 官方互通 S6 结果与结项
 
@@ -211,7 +211,17 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 检查：`gofmt -l .` 无输出；`go vet ./...` 通过；`go test ./... -count=1` 为 229 passed（7 个包）；`go test -tags mygo ./cmd/desktop -count=1` 为 7 passed；`go build ./...`、`go build -tags mygo ./cmd/desktop` 以及 Linux amd64 / Darwin arm64 交叉编译通过；`git diff --check` 无输出。
 - CI：commit `3e95634`，[run 46915168928](https://github.com/FeiNiaoBF/localsend-go/actions/runs/46915168928) 通过。
 
-## 18. 记录规则
+## 18. S2 托盘与后台接收
+
+- 关闭窗口：向主窗口发送 `WM_CLOSE` 后，进程保持运行，窗口变为不可见；再次从托盘左键打开后窗口恢复并获得前台焦点。
+- 托盘：`newTray` 创建常驻图标，托盘右键菜单显示“打开”和“退出”；点击“退出”后进程结束。左键打开、右键菜单和退出均在 Windows 11 实机验证。
+- 隐藏接收：临时 `APPDATA` 下启动 `ask` 配置的应用并关闭窗口，再用 Go CLI 发送文件；应用窗口因 `ReceiveOffered` 自动重新显示，sender 进入 `preparing`。
+- 后台接收：临时 `APPDATA` 下使用 `auto` 配置，关闭窗口后发送 17 字节文件；sender 汇总 `uploaded=1 failed=0`，接收文件内容一致。
+- 未覆盖：其他托盘菜单交互路径、Explorer 重启、系统关机、多显示器和 Linux/macOS 托盘；Windows 实机只验证当前用户会话。
+- 检查：`gofmt -l .` 无输出；`go vet ./...` 通过；`go test ./... -count=1` 为 229 passed（7 个包）；`go test -tags mygo ./cmd/desktop -count=1` 为 7 passed；`go build ./...`、`go build -tags mygo ./cmd/desktop` 以及 Linux amd64 / Darwin arm64 交叉编译通过；`git diff --check` 无输出。
+- 说明：S5 记录中的“未实现托盘”是 S5 当时的切片结论，不是 S2 之后的当前状态。
+
+## 19. 记录规则
 
 - 每次执行检查后更新日期、命令、环境和结果；无法执行的项目保持明确标注。
 - 不在 README 或功能文档里另写一份测试计数或命令结果；这些文档链接到本页。

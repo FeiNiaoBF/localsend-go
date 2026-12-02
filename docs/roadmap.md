@@ -9,10 +9,10 @@
 
 | 阶段 | 状态 | 工作范围 | 交付 |
 | --- | --- | --- | --- |
-| 0. 协议与环境验证 | 部分完成 | 固定 LocalSend v2.2 和官方 1.18.2 测试基线；准备隔离网络；验证 MyGo 的窗口、事件和文件选择能力 | 协议基线和 Windows 测试环境已完成；MyGo native 窗口/app/文件对话框/选择返回/接收 Accept/Reject/发送进度与取消已验证，桌面首页设备卡片发送与设置持久化也已验证，见 [MyGo spike](mygo-spike.md) 和[验证记录](verification.md)；托盘和跨平台待验证 |
+| 0. 协议与环境验证 | 部分完成 | 固定 LocalSend v2.2 和官方 1.18.2 测试基线；准备隔离网络；验证 MyGo 的窗口、事件和文件选择能力 | 协议基线和 Windows 测试环境已完成；MyGo native 窗口/app/文件对话框/选择返回/接收 Accept/Reject/发送进度与取消已验证，桌面首页设备卡片发送、设置持久化、托盘与后台接收也已验证，见 [MyGo spike](mygo-spike.md) 和[验证记录](verification.md)；跨平台待验证 |
 | 1. 纯 Go 协议 MVP | 核心范围已完成 | 发现、HTTPS/TLS、上传协商、接收授权、流式传输、取消、失败清理、设备生命周期 | 可与官方客户端互传文件的 CLI；证据见[验证记录](verification.md)和[决策 0004](decisions/0004-s6-official-interop-scope.md) |
-| 2. 桌面 MVP | 部分完成 | 设备列表、文件选择、接收确认、进度、取消、错误提示和基础设置 | Windows 上的 MyGo native 首页 MVP；设置重启生效，托盘、安装包和跨平台未完成 |
-| 3. 产品化 | 规划 | 多文件与并发控制、托盘和后台生命周期、网络恢复、安装包和跨平台回归 | Windows / Linux 测试版本 |
+| 2. 桌面 MVP | 部分完成 | 设备列表、文件选择、接收确认、进度、取消、错误提示和基础设置 | Windows 上的 MyGo native 首页 MVP；托盘与后台接收完成；安装包和跨平台未完成 |
+| 3. 产品化 | 规划 | 多文件与并发控制、托盘生命周期加固、网络恢复、安装包和跨平台回归 | Windows / Linux 测试版本 |
 
 ## 阶段 1 的边界
 
@@ -21,7 +21,7 @@
 - PIN 授权：当前接收端和发送端都不支持。
 - 官方错误 Token / SHA-256 注入：Go 测试覆盖错误路径，官方客户端不会自然产生这些输入。
 - Linux/macOS 实机、跨 VLAN/VPN 和完整防火墙矩阵：当前只在 Windows 11 x64 实机验证。
-- 桌面 UI、安装包、自动更新、系统托盘和发布支持。
+- 桌面 UI、安装包、自动更新和发布支持；托盘与后台接收属于阶段 2。
 
 暂缓项的结项依据见[决策 0004](decisions/0004-s6-official-interop-scope.md)；设备和离线的当前行为见[决策 0005](decisions/0005-device-liveness.md)。
 
@@ -31,6 +31,6 @@
 
 - 设备列表和状态更新，包括 `discovered`、`updated`、`removed`。
 - 文件选择、接收确认、进度和取消。
-- 系统托盘、后台生命周期和目标 Linux 桌面环境。
+- 系统托盘与后台生命周期已在 Windows 验证；目标 Linux 桌面环境仍未验证。
 
-这些能力目前没有验证结论，不能写进阶段 1 的已完成范围。MyGo 资料见 <https://mygo.egoist.dev/>。
+托盘与后台接收已有 Windows 验证；Linux/macOS 桌面环境和产品化仍不能写进已完成范围。MyGo 资料见 <https://mygo.egoist.dev/>。

@@ -6,7 +6,7 @@
 
 ## 1. 结论
 
-确定性的协议解析、会话状态、校验、取消、清理、S12 逐次授权核心、S13 app 命令和 S14 CLI ask 由 Go 测试覆盖。官方 LocalSend 1.18.2 已完成双向发现、Go→官方显式 URL/alias、官方 GUI→Go 1 KiB、官方 CLI→Go 空文件/100 MiB、拒绝、取消和 HTTP 混合协议；PIN 未实现，官方错误注入矩阵、Linux/macOS 实机、跨 VLAN/VPN 仍未验证。
+确定性的协议解析、会话状态、校验、取消、清理、S12 逐次授权核心、S13 app 命令和 S14 CLI ask 由 Go 测试覆盖。官方 LocalSend 1.18.2 已完成双向发现、Go→官方显式 URL/alias、官方 GUI→Go 1 KiB、官方 CLI→Go 空文件/100 MiB、拒绝、取消和 HTTP 混合协议；桌面首页与官方 GUI/CLI 的双向文件、接受、拒绝、取消和隐藏到托盘接收已实测。PIN 未实现，官方错误注入矩阵、Linux/macOS 实机、跨 VLAN/VPN 仍未验证。
 
 MyGo native UI spike 已在 Windows 11 x64 实测文件选择返回、接收确认和发送进度/取消；`cmd/desktop` 已在此基础上重构为桌面 MVP 首页，证据见 S15 与 S16。它仍不是跨平台或产品化桌面客户端。
 
@@ -45,7 +45,7 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 | 发送 | 固定 TLS 指纹、HTTP 发送、多文件、空文件、2 MiB 文件、`Content-Length`、进度/完成事件、`prepare-upload` 的 200/204/401/403/409/429/500、上传取消、422 后取消、部分 Token 拒绝、预检回退、错误指纹在 prepare 前失败、Go 对 Go HTTPS 上传；官方 CLI 显式 URL 与 alias 小文件发送；桌面首页从设备卡片发起 HTTP 发送并显示进度/速率/取消 | PIN、并行上传、断点续传、总上传超时、挂死连接、大文件官方矩阵、桌面端完整错误矩阵 |
 | 安全 | 自签名校验、指纹匹配与不匹配、过期证书、CA 签发证书拒绝、真实 mTLS 握手客户端证书出示 | 真实中间人、证书轮换流程、UI 信任确认 |
 | CLI | 2026-11-21 官方 GUI 发送 1 KiB、官方 CLI 发送空文件/100 MiB/拒绝/取消/HTTP 混合协议均通过；2026-11-19 默认 discover、`send` 显式 HTTPS URL 和 alias 对官方 CLI 小文件发送通过 | Linux 终端、PIN、官方错误矩阵 |
-| 桌面 | Windows MyGo native 首页：文件选择、设备卡片发送、进度/速率、取消、接收 Accept/Reject、设置持久化、关闭到托盘和后台接收 | 安装包、Linux/macOS 实机、正式产品化 |
+| 桌面 | Windows MyGo native 首页：文件选择、设备卡片发送、进度/速率、取消、接收 Accept/Reject、设置持久化、关闭到托盘和后台接收；官方 GUI/CLI 双向收发、1 KiB/100 MiB、拒绝、取消和隐藏接收 | 安装包、Linux/macOS 实机、正式产品化 |
 
 ## 4. 官方互通 S6 结果与结项
 
@@ -222,7 +222,27 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - CI：commit `1ed6a35`，[run 46922255395](https://github.com/FeiNiaoBF/localsend-go/actions/runs/46922255395) 通过。
 - 说明：S5 记录中的“未实现托盘”是 S5 当时的切片结论，不是 S2 之后的当前状态。
 
-## 19. 记录规则
+## 19. S3 桌面与官方客户端互通
+
+**环境：** Windows 11 x64；官方 LocalSend 1.18.2 GUI（`localsend_app.exe`）与官方 CLI 1.18.2 Windows x86-64；`cmd/desktop` 从当前源码构建，使用隔离的临时 `APPDATA` 和接收目录。桌面与官方客户端同机运行，组播 `224.0.0.167:53317`。
+
+| 场景 | 结果 | 证据 |
+| --- | --- | --- |
+| 官方 CLI -> 桌面，约 1 KiB | 通过 | 官方 CLI `Sent 1 file`；桌面 `Transfer accepted`/`File received`；1023 B，SHA-256 `45f53b56...dc8143` 一致 |
+| 官方 CLI -> 桌面，100 MiB | 通过 | 官方 CLI 完成；桌面 `File received bytes=104857600`；SHA-256 `20492a4d...1109e0e` 一致；无 `.tmp`/`.part` |
+| 官方 CLI -> 桌面，拒绝 | 通过 | 官方 CLI 显示 `S3Desktop: Declined`；桌面无新文件；未记录 accepted |
+| 官方 CLI -> 桌面，取消 | 通过 | 2 GiB 传输在约 294 MiB 时 Ctrl+C；官方 CLI 显示 `Cancelled (0 file(s) sent)`；桌面记录 `Transfer session cancelled`；无最终文件或临时文件 |
+| 官方 CLI -> 桌面，隐藏接收 | 通过 | 关闭主窗口到托盘后发送 24 B；桌面窗口自动重新显示；接受后 SHA-256 `8364dafd...039e3` 一致 |
+| 桌面 -> 官方 CLI | 通过 | 20 B `desktop-to-official.txt`；官方 CLI 显示 `Received 1 file`；SHA-256 `9ed0e360...18c6` 一致 |
+| 桌面 -> 官方 GUI | 通过 | 20 B 文件；官方 GUI 显示 `Receiving files ... Done`；保存到 Downloads；SHA-256 与源一致 |
+| 官方 GUI -> 桌面 | 通过 | 官方 GUI 发送 24 B；桌面显示 offer，点击“接收”后 SHA-256 `4635adb0...52a2c` 一致 |
+
+- 初始桌面 -> 官方 CLI 尝试时官方接收目录不存在，官方 CLI 返回 HTTP 500；创建目录后重试通过，这不是 Go 桌面发送端的协议失败。
+- 测试官方 CLI 时 Windows Security 弹出防火墙提示，已允许该测试二进制通过 Private/Public 网络；结果只代表当前测试环境。
+- S3 未改源码；桌面构建、单元测试和交叉编译结果沿用 S2。S3 实际执行的是上述官方客户端互通和 `git diff --check` 文档检查。
+- 未覆盖：桌面作为发送方时由官方端拒绝或取消、官方 GUI 100 MiB、PIN、官方错误 Token/SHA-256 注入、Linux/macOS 实机、跨 VLAN/VPN。
+
+## 20. 记录规则
 
 - 每次执行检查后更新日期、命令、环境和结果；无法执行的项目保持明确标注。
 - 不在 README 或功能文档里另写一份测试计数或命令结果；这些文档链接到本页。

@@ -27,7 +27,7 @@
 | 文件发送 | 已实现 | alias、fingerprint 或显式 URL；HTTPS 固定证书指纹；顺序上传 |
 | 设备生命周期 | 已实现 | 默认每 30 秒公告；`LastSeen` 超过 2 分钟后移除并发出 `removed` 事件 |
 | 桌面 UI | MVP（源码） | MyGo native 首页：文件选择、设备列表、发送进度/取消、接收确认、基础设置、关闭到托盘和后台接收；Windows 实机验证，产品化未完成 |
-| 官方客户端互通 | 核心已验证 | LocalSend 1.18.2 的双向发现、双向文件、空/100 MiB、拒绝和取消已实测；PIN、错误注入和平台矩阵未覆盖 |
+| 官方客户端互通 | 核心已验证 | LocalSend 1.18.2 的 CLI 双向收发、GUI 双向收发、1 KiB/100 MiB、拒绝和取消已实测；PIN、错误注入和平台矩阵未覆盖 |
 
 尚未实现：PIN 授权、部分接受、并行发送、断点续传、IPv6 组播、legacy 子网扫描、Stale 离线状态、网络变化后的自动恢复。桌面首页是 Windows 上的 MVP，安装包、跨平台实机和 PIN 仍未覆盖。完整官方矩阵的暂缓项见[决策 0004](docs/decisions/0004-s6-official-interop-scope.md)。
 

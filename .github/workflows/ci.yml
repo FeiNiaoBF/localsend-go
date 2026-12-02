@@ -85,3 +85,52 @@ jobs:
       # plain `go test ./...`; run that package explicitly after the build.
       - name: Test desktop configuration
         run: go test -tags mygo ./cmd/desktop -count=1
+
+      # The product build is a Windows GUI executable, not a console program.
+      # Cross-compiling on Linux checks the linker flag without a Windows runner.
+      - name: Build Windows GUI desktop
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p bin
+          go build -tags mygo -ldflags="-H=windowsgui" -o bin/localsend-go-desktop.exe ./cmd/desktop
+          python3 - <<'PY'
+          import struct
+          path = "bin/localsend-go-desktop.exe"
+          with open(path, "rb") as f:
+              data = f.read()
+          pe = struct.unpack_from("<I", data, 0x3C)[0]
+          subsystem = struct.unpack_from("<H", data, pe + 0x5C)[0]
+          if subsystem != 2:
+              raise SystemExit(f"{path}: PE subsystem is {subsystem}, want 2 (GUI)")
+          print(f"{path}: PE subsystem {subsystem} (GUI)")
+          PY
+
+  windows-desktop:
+    name: Windows desktop GUI checks
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Test desktop configuration
+        run: go test -tags mygo ./cmd/desktop -count=1
+
+      - name: Build Windows GUI desktop
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          go build -tags mygo -ldflags="-H=windowsgui" -o bin/localsend-go-desktop.exe ./cmd/desktop
+          $bytes = [IO.File]::ReadAllBytes("bin/localsend-go-desktop.exe")
+          $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+          $subsystem = [BitConverter]::ToUInt16($bytes, $pe + 0x5C)
+          if ($subsystem -ne 2) { throw "PE subsystem is $subsystem, want 2 (GUI)" }
+          Write-Host "PE subsystem $subsystem (GUI)"

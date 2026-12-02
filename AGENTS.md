@@ -71,6 +71,8 @@ go build ./...
 # Desktop checks: required when touching cmd/desktop or internal/app.
 go build -tags mygo ./cmd/desktop
 go test -tags mygo ./cmd/desktop -count=1
+# Windows GUI product build (check when changing startup/build behavior).
+go build -tags mygo -ldflags "-H=windowsgui" -o bin/localsend-go-desktop.exe ./cmd/desktop
 
 # Cross-builds: required when changing platform-specific code or CLI flags.
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...

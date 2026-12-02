@@ -145,4 +145,6 @@ go build ./...
 
 提交变更前应说明实现覆盖了哪些行为、运行了哪些检查，以及仍未验证的官方互通场景。当前命令和结果的记录见[验证记录](docs/verification.md)；不要把计划中的功能描述为已经实现。
 
+Windows GUI 构建由 CI 同时覆盖 Ubuntu 交叉编译和 `windows-latest`：链接 `-H=windowsgui` 后校验 PE subsystem 为 2（GUI），桌面配置测试也在 Windows runner 运行。CI 不能验证窗口层级、托盘或文件对话框，这些仍需 Windows 实机 smoke。
+
 同机运行多个实例时，使用不同的 `-port` 和不同的 `-identity` 目录，并保持相同的 `-multicast` 组播地址和端口。

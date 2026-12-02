@@ -243,7 +243,16 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 目标版本偏差：本机已安装官方 GUI 1.19.0+65；目标 1.18.2 GUI 可执行文件启动后未完成互通，因此 GUI 结论只覆盖 1.19.0。官方 CLI 1.18.2 覆盖了目标 CLI。
 - 未覆盖：桌面作为发送方时由官方端拒绝或取消、官方 GUI 100 MiB、PIN、官方错误 Token/SHA-256 注入、Linux/macOS 实机、跨 VLAN/VPN。
 
-## 20. 记录规则
+## 20. S4 Windows GUI CI 门禁
+
+- `.github/workflows/ci.yml` 的 Ubuntu job 新增 Windows GUI 交叉构建：`GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags mygo -ldflags="-H=windowsgui" -o bin/localsend-go-desktop.exe ./cmd/desktop`，并用 Python 读取 PE 头，要求 subsystem 为 2（Windows GUI）。
+- 新增 `windows-latest` job：运行 `go test -tags mygo ./cmd/desktop -count=1`，再用 PowerShell 构建同一 GUI exe 并校验 PE subsystem 2。两个 job 都从干净 checkout 创建 `bin/`。
+- 本机复现了 Ubuntu 交叉构建命令和 PE 校验，结果为 `PE subsystem 2 (GUI)`；Windows PowerShell 形式也在本机跑通。`go test -tags mygo ./cmd/desktop -count=1` 为 7 passed。
+- CI 只能证明构建、链接参数和桌面配置测试；窗口层级、托盘、文件对话框和实际接收仍需 Windows 实机 smoke，不能由 CI 冒充。
+- 未覆盖：Windows runner 上的 GUI 启动 smoke；安装包、代码签名和发布产物流水线仍未实现。
+- 说明：S4 未改 Go 源码；本段新增的 CI 运行结果在推送后补充。
+
+## 21. 记录规则
 
 - 每次执行检查后更新日期、命令、环境和结果；无法执行的项目保持明确标注。
 - 不在 README 或功能文档里另写一份测试计数或命令结果；这些文档链接到本页。

@@ -10,15 +10,22 @@ package main
 import (
 	"log/slog"
 	"os"
+	"path/filepath"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
+const appName = "localsend-go"
+
 func main() {
+	logPath, closeLog := setupLogging()
+	defer closeLog()
+
 	state, err := newHomeState()
 	if err != nil {
-		slog.Error("start desktop", "error", err)
+		slog.Error("start desktop", "error", err, "log", logPath)
+		closeLog()
 		os.Exit(1)
 	}
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
@@ -39,7 +46,26 @@ func main() {
 		win.Invalidate()
 	})
 	if err := mygo.App.Run(); err != nil {
-		slog.Error("MyGo exited", "error", err)
+		slog.Error("MyGo exited", "error", err, "log", logPath)
+		closeLog()
 		os.Exit(1)
 	}
+}
+
+// setupLogging writes desktop logs to MyGo's per-app log directory. GUI
+// executables have no usable standard error, so a failed startup must leave
+// its error in a known file.
+func setupLogging() (path string, close func()) {
+	mygo.App.SetName(appName)
+	dir, err := mygo.App.Path(mygo.PathLogs)
+	if err != nil {
+		return "", func() {}
+	}
+	path = filepath.Join(dir, "desktop.log")
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return path, func() {}
+	}
+	slog.SetDefault(slog.New(slog.NewTextHandler(file, nil)))
+	return path, func() { _ = file.Close() }
 }

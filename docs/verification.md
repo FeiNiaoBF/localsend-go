@@ -201,7 +201,16 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 检查：`gofmt -l .` 无输出；`go vet ./...` 通过；`go test ./... -count=1`、`go test -short ./... -count=1`、`go build ./...`、`go test -tags mygo ./cmd/desktop -count=1`、`go build -tags mygo ./cmd/desktop` 均通过；数量见第 2 节表格。
 - 本机未执行 `-race`：Windows 环境没有 gcc（`CGO_ENABLED=1 go test -race ./...` 报 `C compiler "gcc" not found`）；CI 的 Race Test 仍然覆盖。
 
-## 17. 记录规则
+## 17. S5 桌面启动行为
+
+- 构建不带控制台的 Windows exe：`go build -tags mygo -ldflags "-H=windowsgui" -o bin/localsend-go-desktop.exe ./cmd/desktop`。生成文件的 PE subsystem 为 2（Windows GUI）；`go run` 仍会显示控制台，README 已分别写明开发运行和 GUI 构建命令。
+- 日志：GUI 进程没有可用标准错误，启动和运行日志写入 `%AppData%\localsend-go\logs\desktop.log`；`cmd/desktop` 启动时调用 `mygo.App.SetName("localsend-go")` 并打开该文件。
+- 启动失败：在临时 `APPDATA` 下放置不完整的身份文件后启动，进程以 1 退出；`desktop.log` 写入 `create app: load identity: incomplete identity ...`，启动错误不再只依赖不可见的 stderr。
+- 窗口层级：新构建的 exe 窗口 `exstyle=0x100`，未设置 `WS_EX_TOPMOST`；用 `WScript.Shell.AppActivate` 将应用置于前台后再激活 Notepad，前台窗口变为 Notepad。当前源码无法复现“主窗口压在其他应用之上”，因此没有添加 `SetAlwaysOnTop(false)` 之类的无效修复。
+- 未覆盖：本切片未实现托盘和后台接收；窗口层级只验证了当前 Windows 实机和新建 exe，旧二进制、旧控制台窗口或第三方置顶工具仍需单独排除。跨平台桌面和 CI 窗口行为不在本切片范围。
+- 检查：`gofmt -l .` 无输出；`go vet ./...` 通过；`go test ./... -count=1` 为 229 passed（7 个包）；`go test -tags mygo ./cmd/desktop -count=1` 为 7 passed；`go build ./...`、`go build -tags mygo ./cmd/desktop` 以及 Linux amd64 / Darwin arm64 交叉编译通过；`git diff --check` 无输出。
+
+## 18. 记录规则
 
 - 每次执行检查后更新日期、命令、环境和结果；无法执行的项目保持明确标注。
 - 不在 README 或功能文档里另写一份测试计数或命令结果；这些文档链接到本页。

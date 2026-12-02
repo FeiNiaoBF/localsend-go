@@ -37,9 +37,19 @@
 
 ### 桌面首页
 
+开发时运行（保留控制台）：
+
 ```powershell
 go run -tags mygo ./cmd/desktop
 ```
+
+构建不带控制台的 Windows 可执行文件：
+
+```powershell
+go build -tags mygo -ldflags "-H=windowsgui" -o bin/localsend-go-desktop.exe ./cmd/desktop
+```
+
+`go run` 仍会显示控制台；只有带 `-H=windowsgui` 构建的 exe 从资源管理器启动时才没有命令行窗口。启动或运行时错误写入 `%AppData%\localsend-go\logs\desktop.log`。
 
 默认接收目录为 `~/Downloads/localsend-go`，默认接收策略为每次询问；设置写入用户配置目录的 `localsend-go/desktop.json`，重启后生效。构建产物和本地 CLI 可执行文件放在被忽略的 `bin/` 中。
 

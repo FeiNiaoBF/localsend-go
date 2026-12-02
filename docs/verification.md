@@ -219,6 +219,7 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 后台接收：临时 `APPDATA` 下使用 `auto` 配置，关闭窗口后发送 17 字节文件；sender 汇总 `uploaded=1 failed=0`，接收文件内容一致。
 - 未覆盖：其他托盘菜单交互路径、Explorer 重启、系统关机、多显示器和 Linux/macOS 托盘；Windows 实机只验证当前用户会话。
 - 检查：`gofmt -l .` 无输出；`go vet ./...` 通过；`go test ./... -count=1` 为 229 passed（7 个包）；`go test -tags mygo ./cmd/desktop -count=1` 为 7 passed；`go build ./...`、`go build -tags mygo ./cmd/desktop` 以及 Linux amd64 / Darwin arm64 交叉编译通过；`git diff --check` 无输出。
+- CI：commit `1ed6a35`，[run 46922255395](https://github.com/FeiNiaoBF/localsend-go/actions/runs/46922255395) 通过。
 - 说明：S5 记录中的“未实现托盘”是 S5 当时的切片结论，不是 S2 之后的当前状态。
 
 ## 19. 记录规则

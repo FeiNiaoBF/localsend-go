@@ -16,25 +16,25 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 
 | 日期 | 检查 | 命令 | 结果 |
 | --- | --- | --- | --- |
-| 2026-11-29 | 单元与集成测试 | `go test ./... -count=1` | 167 passed，7 个包 |
+| 2026-11-29 | 单元与集成测试 | `go test ./... -count=1` | 通过 |
 | 2026-11-29 | 桌面端格式检查 | `gofmt -l ./cmd/desktop` | 无输出 |
 | 2026-11-29 | MyGo 桌面首页构建 | `go build -tags mygo ./cmd/desktop` | 通过 |
 | 2026-11-29 | MyGo 文件选择与接收确认 | 运行 `cmd/desktop`，由 `bin/localsend-go.exe send` 发起 offer，点击 `接收` | 选择返回 `sample.txt`；sender `uploaded=1 failed=0`；接收文件写入默认下载目录 |
 | 2026-11-29 | MyGo 设备卡片发送与取消 | `cmd/desktop` 从设备卡片向本机 HTTP receiver 发送文件；接收模态框点击 `拒绝`；大文件传输中点击 `取消` | 18 B 文件接收成功；Reject 返回 HTTP 403 且无文件；进度显示百分比和速率；取消后无最终文件 |
 | 2026-11-29 | 桌面设置持久化 | 打开设置并点击 `保存` | 用户配置目录写入 `desktop.json`，包含别名、接收目录和 `ask` 策略 |
-| 2026-11-29 | 桌面配置测试 | `go test -tags mygo ./cmd/desktop -count=1` | 6 passed |
+| 2026-11-29 | 桌面配置测试 | `go test -tags mygo ./cmd/desktop -count=1` | 通过 |
 | 2026-11-29 | 静态检查 | `go vet ./...` | 无输出，退出码 0 |
 | 2026-11-29 | 本机构建 | `go build ./...` | 通过 |
 | 2026-11-29 | Linux 交叉编译 | `GOOS=linux go build ./...` | 通过 |
 | 2026-11-29 | macOS 交叉编译 | `GOOS=darwin go build ./...` | 通过 |
-| 2026-12-02 | MyGo 升级后测试 | `go test ./... -count=1`、`go test -tags mygo ./cmd/desktop -count=1` | 167 passed；6 passed |
+| 2026-12-02 | MyGo 升级后测试 | `go test ./... -count=1`、`go test -tags mygo ./cmd/desktop -count=1` | 通过；通过 |
 | 2026-12-02 | MyGo 升级后构建 | `go build ./...`、`go build -tags mygo ./cmd/desktop` | 通过 |
 | 2026-12-02 | MyGo 升级后交叉编译 | `GOOS=linux GOARCH=amd64`、`GOOS=darwin GOARCH=arm64` 的 `go build ./...` | 通过 |
-| 2026-12-02 | 测试重构后核心检查 | `gofmt -l .`、`go vet ./...`、`go test ./... -count=1`、`go test -short ./... -count=1`、`go build ./...` | gofmt/vet 无输出；229 passed（`-short` 219 passed，跳过 multicast 集成），7 个包；构建通过 |
-| 2026-12-02 | 测试重构后桌面检查 | `go test -tags mygo ./cmd/desktop -count=1`、`go build -tags mygo ./cmd/desktop` | 7 passed；构建通过 |
+| 2026-12-02 | 测试重构后核心检查 | `gofmt -l .`、`go vet ./...`、`go test ./... -count=1`、`go test -short ./... -count=1`、`go build ./...` | gofmt/vet 无输出；通过（`-short` 跳过 multicast 集成）；构建通过 |
+| 2026-12-02 | 测试重构后桌面检查 | `go test -tags mygo ./cmd/desktop -count=1`、`go build -tags mygo ./cmd/desktop` | 通过；构建通过 |
 | 2026-12-02 | MyGo 升级后桌面 smoke | 运行 `bin/localsend-go-desktop.exe`，打开设置和文件选择器 | 窗口与首页正常；设置、文件选择器可用；未测收发 |
 
-测试计数只在本表维护；功能文档不再重复具体数量。测试数量变化时更新本行，不需要改其他文档。
+本节是历史记录；可复现的自动化检查以 `.github/workflows/ci.yml` 的输出为准，此处不记录测试数量。
 
 ## 3. 覆盖范围
 
@@ -66,7 +66,7 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 | 官方 CLI → Go HTTP 混合协议 | 通过（无身份） | Go 以 `-https=false` 启动，官方 CLI 显示 `Sent 1 file (1.0 KB)`；Go 日志 `File received bytes=1024`；SHA-256 一致。此路径是显式未认证 HTTP，不是 TLS 身份验证 |
 | 错误 Token/错误 SHA-256 官方矩阵 | 未执行 | 由 Go 单元/集成测试覆盖；官方客户端不会自然发出错误 Token/校验值 |
 
-过程记录：官方 CLI 的 `-f` 模式会先打开设备列表，列表中按 `Enter` 选择设备，数字键在列表打开时无效；早期发送 `D` 会关闭列表并退出，因此未产生 prepare。改用 `Enter` 后空文件和 100 MiB 均通过。官方 GUI 小文件基线独立通过，官方 CLI 矩阵不作为 GUI 结论。拒绝测试使用未加 `-accept` 的 GoReceiver，官方 CLI 显示 `Declined`；取消测试在 2 GiB 传输约 0.5 s 后发送 Ctrl+C，Go 日志记录 session cancelled，接收目录无残留。Go 的 `DiscoveryClientTLSConfig` / `PinnedClientTLSConfig` 原先只依赖 `Certificates`，官方服务端返回 `tls: certificate required`；显式设置 `GetClientCertificate` 后 `/info` 恢复 200，Go→官方发送通过。修复后补充了真实 mTLS 握手测试，重跑 `go test ./... -count=1` 为 119 passed。同一主机上 Windows Firewall 最初拦截 `localsend-go.exe` 的 TCP/UDP 入站；允许 Private/Public 后小文件接收通过。
+过程记录：官方 CLI 的 `-f` 模式会先打开设备列表，列表中按 `Enter` 选择设备，数字键在列表打开时无效；早期发送 `D` 会关闭列表并退出，因此未产生 prepare。改用 `Enter` 后空文件和 100 MiB 均通过。官方 GUI 小文件基线独立通过，官方 CLI 矩阵不作为 GUI 结论。拒绝测试使用未加 `-accept` 的 GoReceiver，官方 CLI 显示 `Declined`；取消测试在 2 GiB 传输约 0.5 s 后发送 Ctrl+C，Go 日志记录 session cancelled，接收目录无残留。Go 的 `DiscoveryClientTLSConfig` / `PinnedClientTLSConfig` 原先只依赖 `Certificates`，官方服务端返回 `tls: certificate required`；显式设置 `GetClientCertificate` 后 `/info` 恢复 200，Go→官方发送通过。修复后补充了真实 mTLS 握手测试，重跑 `go test ./... -count=1` 通过。同一主机上 Windows Firewall 最初拦截 `localsend-go.exe` 的 TCP/UDP 入站；允许 Private/Public 后小文件接收通过。
 
 ### S6 结项与暂缓项
 
@@ -208,7 +208,7 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 启动失败：在临时 `APPDATA` 下放置不完整的身份文件后启动，进程以 1 退出；`desktop.log` 写入 `create app: load identity: incomplete identity ...`，启动错误不再只依赖不可见的 stderr。
 - 窗口层级：新构建的 exe 窗口 `exstyle=0x100`，未设置 `WS_EX_TOPMOST`；用 `WScript.Shell.AppActivate` 将应用置于前台后再激活 Notepad，前台窗口变为 Notepad。当前源码无法复现“主窗口压在其他应用之上”，因此没有添加 `SetAlwaysOnTop(false)` 之类的无效修复。
 - 未覆盖：本切片未实现托盘和后台接收；窗口层级只验证了当前 Windows 实机和新建 exe，旧二进制、旧控制台窗口或第三方置顶工具仍需单独排除。跨平台桌面和 CI 窗口行为不在本切片范围。
-- 检查：`gofmt -l .` 无输出；`go vet ./...` 通过；`go test ./... -count=1` 为 229 passed（7 个包）；`go test -tags mygo ./cmd/desktop -count=1` 为 7 passed；`go build ./...`、`go build -tags mygo ./cmd/desktop` 以及 Linux amd64 / Darwin arm64 交叉编译通过；`git diff --check` 无输出。
+- 检查：`gofmt -l .` 无输出；`go vet ./...` 通过；`go test ./... -count=1` 通过；`go test -tags mygo ./cmd/desktop -count=1` 通过；`go build ./...`、`go build -tags mygo ./cmd/desktop` 以及 Linux amd64 / Darwin arm64 交叉编译通过；`git diff --check` 无输出。
 - CI：commit `3e95634`，[run 46915168928](https://github.com/FeiNiaoBF/localsend-go/actions/runs/46915168928) 通过。
 
 ## 18. S2 托盘与后台接收
@@ -218,7 +218,7 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 隐藏接收：临时 `APPDATA` 下启动 `ask` 配置的应用并关闭窗口，再用 Go CLI 发送文件；应用窗口因 `ReceiveOffered` 自动重新显示，sender 进入 `preparing`。
 - 后台接收：临时 `APPDATA` 下使用 `auto` 配置，关闭窗口后发送 17 字节文件；sender 汇总 `uploaded=1 failed=0`，接收文件内容一致。
 - 未覆盖：其他托盘菜单交互路径、Explorer 重启、系统关机、多显示器和 Linux/macOS 托盘；Windows 实机只验证当前用户会话。
-- 检查：`gofmt -l .` 无输出；`go vet ./...` 通过；`go test ./... -count=1` 为 229 passed（7 个包）；`go test -tags mygo ./cmd/desktop -count=1` 为 7 passed；`go build ./...`、`go build -tags mygo ./cmd/desktop` 以及 Linux amd64 / Darwin arm64 交叉编译通过；`git diff --check` 无输出。
+- 检查：`gofmt -l .` 无输出；`go vet ./...` 通过；`go test ./... -count=1` 通过；`go test -tags mygo ./cmd/desktop -count=1` 通过；`go build ./...`、`go build -tags mygo ./cmd/desktop` 以及 Linux amd64 / Darwin arm64 交叉编译通过；`git diff --check` 无输出。
 - CI：commit `1ed6a35`，[run 46922255395](https://github.com/FeiNiaoBF/localsend-go/actions/runs/46922255395) 通过。
 - 说明：S5 记录中的“未实现托盘”是 S5 当时的切片结论，不是 S2 之后的当前状态。
 
@@ -247,7 +247,7 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 
 - `.github/workflows/ci.yml` 的 Ubuntu job 新增 Windows GUI 交叉构建：`GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags mygo -ldflags="-H=windowsgui" -o bin/localsend-go-desktop.exe ./cmd/desktop`，并用 Python 读取 PE 头，要求 subsystem 为 2（Windows GUI）。
 - 新增 `windows-latest` job：运行 `go test -tags mygo ./cmd/desktop -count=1`，再用 PowerShell 构建同一 GUI exe 并校验 PE subsystem 2。两个 job 都从干净 checkout 创建 `bin/`。
-- 本机复现了 Ubuntu 交叉构建命令和 PE 校验，结果为 `PE subsystem 2 (GUI)`；Windows PowerShell 形式也在本机跑通。`go test -tags mygo ./cmd/desktop -count=1` 为 7 passed。
+- 本机复现了 Ubuntu 交叉构建命令和 PE 校验，结果为 `PE subsystem 2 (GUI)`；Windows PowerShell 形式也在本机跑通。`go test -tags mygo ./cmd/desktop -count=1` 通过。
 - CI 只能证明构建、链接参数和桌面配置测试；窗口层级、托盘、文件对话框和实际接收仍需 Windows 实机 smoke，不能由 CI 冒充。
 - 未覆盖：Windows runner 上的 GUI 启动 smoke；安装包、代码签名和发布产物流水线仍未实现。
 - CI：commit `8eb8ad8`，[run 46992183942](https://github.com/FeiNiaoBF/localsend-go/actions/runs/46992183942)；Ubuntu 的 Format/Vet/Race/Build/交叉编译/Windows GUI 步骤和 `windows-latest` 的桌面测试/GUI 构建均通过。

@@ -49,4 +49,4 @@
 - `internal/transfer/session.go`：`complete`、`fail`、`setProgress`、`cancelSession` 的锁内检查。
 - `internal/transfer/handlers.go`：取消先取消后移除；rename 后 complete 失败删除最终文件。
 - `internal/transfer/receive_events_test.go`：取消中上传、取消先赢、完成先赢、多文件取消事件顺序测试。
-- `docs/verification.md` §6：137 passed 和并发测试记录。
+- `docs/verification.md` §6：并发测试记录。

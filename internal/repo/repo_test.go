@@ -295,6 +295,21 @@ func TestDocsAreChinese(t *testing.T) {
 	}
 }
 
+// Test counts belong to test output and CI, not to documents that drift.
+func TestNoTestCountsInDocs(t *testing.T) {
+	root := moduleRoot(t)
+	countClaim := regexp.MustCompile(`\b\d+ (?:passed|tests? passed)\b`)
+	for _, file := range markdownFiles(t, root) {
+		content, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if match := countClaim.FindString(string(content)); match != "" {
+			t.Errorf("%s claims %q; read it from test or CI output instead", rel(root, file), match)
+		}
+	}
+}
+
 func markdownFiles(t *testing.T, root string) []string {
 	t.Helper()
 	var files []string

@@ -27,10 +27,9 @@ func moduleRoot(t *testing.T) string {
 }
 
 type listedPackage struct {
-	ImportPath  string
-	Imports     []string
-	TestImports []string
-	Dir         string
+	ImportPath string
+	Imports    []string
+	Dir        string
 }
 
 func listPackages(t *testing.T) map[string]listedPackage {

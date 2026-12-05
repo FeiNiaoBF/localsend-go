@@ -10,7 +10,7 @@
 [![License](https://img.shields.io/github/license/FeiNiaoBF/localsend-go)](LICENSE)
 [![Go version](https://img.shields.io/github/go-mod/go-version/FeiNiaoBF/localsend-go)](go.mod)
 
-LocalSend Go 是一个独立实现的 [LocalSend v2.2](https://github.com/localsend/protocol) 客户端：发现局域网设备，发送和接收文件。核心使用 Go，不嵌入官方 LocalSend 应用；同一套核心同时服务 Windows MyGo native 桌面首页（`cmd/desktop`）和 CLI（`cmd/cli`）。当前是源码版，不是安装包或正式发布。
+LocalSend Go 是一个独立实现的 [LocalSend v2.2](https://github.com/localsend/protocol) 客户端：发现局域网设备，发送和接收文件。核心使用 Go，不嵌入官方 LocalSend 应用；同一套核心同时服务 Windows MyGo native 桌面首页（`cmd/desktop`）和 CLI（`cmd/cli`）。Windows 0.1.0 提供未签名的 Pre-release 安装包；CLI 仍只从源码运行。
 
 [功能](#功能), [快速开始](#快速开始), [兼容性](#兼容性与状态), [安全](#安全边界), [文档](#文档), [开发](#开发)
 
@@ -36,9 +36,13 @@ LocalSend Go 是一个独立实现的 [LocalSend v2.2](https://github.com/locals
 
 - Go 1.27.3（版本由 `go.mod` 固定）。
 - 桌面首页当前在 Windows 11 x64 实机验证；CLI 在 Windows 实测，Linux/macOS 仅交叉编译。
-- 当前没有安装包，以下命令都从源码运行。
+- Windows 0.1.0 安装包见 [GitHub Releases](https://github.com/FeiNiaoBF/localsend-go/releases/tag/v0.1.0)；以下源码命令仍可用于开发和排障。
 
-### 桌面首页
+### Windows 安装包
+
+从 [v0.1.0 Pre-release](https://github.com/FeiNiaoBF/localsend-go/releases/tag/v0.1.0) 下载 `localsend-go-setup-0.1.0-amd64.exe` 和 `checksums.txt`。安装包未签名，Windows SmartScreen 可能提示；CLI 不随本 Release 分发。
+
+### 桌面首页（源码）
 
 ```powershell
 go run -tags mygo ./cmd/desktop
@@ -99,7 +103,7 @@ go run ./cmd/cli send -to https://192.168.1.20:53317 `
 | --- | --- |
 | 协议 | LocalSend v2.2，wire `version` 为 `"2.2"` |
 | 官方客户端 | CLI 1.18.2 双向收发；GUI 1.19.0 双向收发；目标 1.18.2 GUI 未复测 |
-| 桌面 | Windows 11 x64 MyGo native 首页 MVP；托盘和后台接收；无安装包 |
+| 桌面 | Windows 11 x64 MyGo native 首页 MVP；托盘和后台接收；0.1.0 Pre-release 安装包 |
 | CLI | Windows 实测；Linux/macOS 仅交叉编译 |
 | 未覆盖 | PIN、官方错误注入、部分接受、并行发送、断点续传、IPv6 组播、legacy 扫描、跨 VLAN/VPN |
 

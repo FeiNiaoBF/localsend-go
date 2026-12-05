@@ -253,7 +253,16 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - CI：commit `8eb8ad8`，[run 46992183942](https://github.com/FeiNiaoBF/localsend-go/actions/runs/46992183942)；Ubuntu 的 Format/Vet/Race/Build/交叉编译/Windows GUI 步骤和 `windows-latest` 的桌面测试/GUI 构建均通过。
 - 说明：S4 未改 Go 源码。
 
-## 21. 记录规则
+## 21. 0.1.0 Windows Pre-release
+
+- tag `v0.1.0` 指向 `2919344`；GitHub Release 已发布为 Pre-release。
+- Release workflow [run 47492194715](https://github.com/FeiNiaoBF/localsend-go/actions/runs/47492194715) 成功，产物为 `localsend-go-setup-0.1.0-amd64.exe` 和 `checksums.txt`。
+- 下载后的安装包 SHA-256 为 `d6715c37c74472807f61e0baa68096fdf2e7e97df7f92368a016d2a7aa7fa312`，与 `checksums.txt` 一致。
+- 本地构建安装包已安装验证：Windows 11 x64、版本 `0.1.0`、PE subsystem 2、开始菜单快捷方式和 `Uninstall.exe` 存在；关闭窗口后进程仍在。
+- 发布页：[v0.1.0 Pre-release](https://github.com/FeiNiaoBF/localsend-go/releases/tag/v0.1.0)。
+- 未覆盖：干净 Windows 用户/虚拟机安装与卸载、代码签名、自动更新、SmartScreen 实际交互、目标官方 GUI 1.18.2 互通。
+
+## 22. 记录规则
 
 - 每次执行检查后更新日期、命令、环境和结果；无法执行的项目保持明确标注。
 - 不在 README 或功能文档里另写一份测试计数或命令结果；这些文档链接到本页。

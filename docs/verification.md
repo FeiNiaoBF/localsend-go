@@ -1,14 +1,14 @@
 # 验证记录
 
-**最近更新：** 2026-12-03
+**最近更新：** 2026-12-05
 **实测环境：** Windows 11 x64，Go 1.27.3  
 **交叉编译环境：** 同一主机，仅编译，未运行
 
 ## 1. 结论
 
-确定性的协议解析、会话状态、校验、取消、清理、S12 逐次授权核心、S13 app 命令和 S14 CLI ask 由 Go 测试覆盖。官方 LocalSend 1.18.2 已完成双向发现、Go→官方显式 URL/alias、官方 GUI→Go 1 KiB、官方 CLI→Go 空文件/100 MiB、拒绝、取消和 HTTP 混合协议；桌面首页与官方 CLI 1.18.2 的双向文件、接受、拒绝、取消和隐藏到托盘接收已实测；官方 GUI 1.19.0 的双向收发也已实测，目标 1.18.2 GUI 未复测。PIN 未实现，官方错误注入矩阵、Linux/macOS 实机、跨 VLAN/VPN 仍未验证。
+Windows 0.1.0 Pre-release 已发布，安装、官方 CLI 双向收发和卸载已验收。确定性的协议解析、会话状态、校验、取消、清理、S12 逐次授权核心、S13 app 命令和 S14 CLI ask 由 Go 测试覆盖。官方 LocalSend 1.18.2 已完成双向发现、Go→官方显式 URL/alias、官方 GUI→Go 1 KiB、官方 CLI→Go 空文件/100 MiB、拒绝、取消和 HTTP 混合协议；桌面首页与官方 CLI 1.18.2 的双向文件、接受、拒绝、取消和隐藏到托盘接收已实测；官方 GUI 1.19.0 的双向收发也已实测，目标 1.18.2 GUI 未复测。PIN 未实现，官方错误注入矩阵、Linux/macOS 实机、跨 VLAN/VPN 仍未验证。
 
-MyGo native UI spike 已在 Windows 11 x64 实测文件选择返回、接收确认和发送进度/取消；`cmd/desktop` 已在此基础上重构为桌面 MVP 首页，证据见 S15 与 S16。它仍不是跨平台或产品化桌面客户端。
+MyGo native UI spike 已在 Windows 11 x64 实测文件选择返回、接收确认和发送进度/取消；`cmd/desktop` 已在此基础上重构为桌面 MVP 首页，并作为 Windows 0.1.0 Pre-release 发布，证据见 S15、S16、S21 与 S22。它仍不是跨平台或稳定版桌面客户端。
 
 Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官方客户端兼容。
 
@@ -45,7 +45,7 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 | 发送 | 固定 TLS 指纹、HTTP 发送、多文件、空文件、2 MiB 文件、`Content-Length`、进度/完成事件、`prepare-upload` 的 200/204/401/403/409/429/500、上传取消、422 后取消、部分 Token 拒绝、预检回退、错误指纹在 prepare 前失败、Go 对 Go HTTPS 上传；官方 CLI 显式 URL 与 alias 小文件发送；桌面首页从设备卡片发起 HTTP 发送并显示进度/速率/取消 | PIN、并行上传、断点续传、总上传超时、挂死连接、大文件官方矩阵、桌面端完整错误矩阵 |
 | 安全 | 自签名校验、指纹匹配与不匹配、过期证书、CA 签发证书拒绝、真实 mTLS 握手客户端证书出示 | 真实中间人、证书轮换流程、UI 信任确认 |
 | CLI | 2026-11-21 官方 GUI 发送 1 KiB、官方 CLI 发送空文件/100 MiB/拒绝/取消/HTTP 混合协议均通过；2026-11-19 默认 discover、`send` 显式 HTTPS URL 和 alias 对官方 CLI 小文件发送通过 | Linux 终端、PIN、官方错误矩阵 |
-| 桌面 | Windows MyGo native 首页：文件选择、设备卡片发送、进度/速率、取消、接收 Accept/Reject、设置持久化、关闭到托盘和后台接收；官方 CLI 1.18.2 与 GUI 1.19.0 双向收发、1 KiB/100 MiB、拒绝、取消和隐藏接收 | 目标 1.18.2 GUI、安装包、Linux/macOS 实机、正式产品化 |
+| 桌面 | Windows MyGo native 首页：文件选择、设备卡片发送、进度/速率、取消、接收 Accept/Reject、设置持久化、关闭到托盘和后台接收；官方 CLI 1.18.2 与 GUI 1.19.0 双向收发、1 KiB/100 MiB、拒绝、取消和隐藏接收；0.1.0 Pre-release 安装、官方 CLI 收发和卸载验收 | 目标 1.18.2 GUI、跨平台实机、代码签名、自动更新、干净用户/虚拟机安装、正式产品化 |
 
 ## 4. 官方互通 S6 结果与结项
 
@@ -249,7 +249,7 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 新增 `windows-latest` job：运行 `go test -tags mygo ./cmd/desktop -count=1`，再用 PowerShell 构建同一 GUI exe 并校验 PE subsystem 2。两个 job 都从干净 checkout 创建 `bin/`。
 - 本机复现了 Ubuntu 交叉构建命令和 PE 校验，结果为 `PE subsystem 2 (GUI)`；Windows PowerShell 形式也在本机跑通。`go test -tags mygo ./cmd/desktop -count=1` 通过。
 - CI 只能证明构建、链接参数和桌面配置测试；窗口层级、托盘、文件对话框和实际接收仍需 Windows 实机 smoke，不能由 CI 冒充。
-- 未覆盖：Windows runner 上的 GUI 启动 smoke；安装包、代码签名和发布产物流水线仍未实现。
+- 未覆盖：Windows runner 上的 GUI 启动 smoke；安装包、代码签名和发布产物流水线在本节时点未实现，已在 §21 覆盖发布流水线和安装包。
 - CI：commit `8eb8ad8`，[run 46992183942](https://github.com/FeiNiaoBF/localsend-go/actions/runs/46992183942)；Ubuntu 的 Format/Vet/Race/Build/交叉编译/Windows GUI 步骤和 `windows-latest` 的桌面测试/GUI 构建均通过。
 - 说明：S4 未改 Go 源码。
 

@@ -320,7 +320,7 @@ func markdownFiles(t *testing.T, root string) []string {
 		}
 		if entry.IsDir() {
 			switch entry.Name() {
-			case ".git", ".alma-snapshots", "bin", "node_modules":
+			case ".git", ".alma-snapshots", ".me", "bin", "node_modules":
 				return filepath.SkipDir
 			}
 			return nil

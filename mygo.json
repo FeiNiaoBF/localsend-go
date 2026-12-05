@@ -1,0 +1,15 @@
+{
+  "name": "LocalSend Go",
+  "slug": "localsend-go",
+  "identifier": "io.github.feiniaobf.localsendgo",
+  "version": "0.1.0",
+  "publisher": "FeiNiaoBF",
+  "copyright": "Copyright 2026 FeiNiaoBF",
+  "main": "./cmd/desktop",
+  "out": "dist",
+  "icon": "resources/icon.png",
+  "windows": {
+    "displayName": "LocalSend Go",
+    "installDirName": "localsend-go"
+  }
+}

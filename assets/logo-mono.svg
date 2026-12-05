@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="localsend-go">
+  <path d="M8 24h34" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>
+  <path d="M40 16l8 8-8 8z" fill="currentColor"/>
+  <path d="M56 40H22" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>
+  <path d="M24 32l-8 8 8 8z" fill="currentColor"/>
+</svg>

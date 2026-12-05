@@ -76,6 +76,7 @@ func TestPackageDependencyGraph(t *testing.T) {
 			"localsend-go/internal/protocol/v2": true,
 			"localsend-go/internal/security":    true,
 			"golang.org/x/net/ipv4":             true,
+			"golang.org/x/sys/unix":             true,
 		},
 		"localsend-go/internal/transfer": {
 			"localsend-go/internal/protocol/v2": true,

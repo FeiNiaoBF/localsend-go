@@ -262,7 +262,17 @@ S6 按阶段 1 核心范围结项，依据见[决策 0004](decisions/0004-s6-off
 - 发布页：[v0.1.0 Pre-release](https://github.com/FeiNiaoBF/localsend-go/releases/tag/v0.1.0)。
 - 未覆盖：干净 Windows 用户/虚拟机安装与卸载、代码签名、自动更新、SmartScreen 实际交互、目标官方 GUI 1.18.2 互通。
 
-## 22. 记录规则
+## 22. 0.1.0 安装、收发与卸载验收
+
+- 从 GitHub Release 下载 `localsend-go-setup-0.1.0-amd64.exe`，SHA-256 为 `d6715c37c74472807f61e0baa68096fdf2e7e97df7f92368a016d2a7aa7fa312`。
+- 静默安装退出码 0；安装版 `0.1.0`，PE subsystem 2，开始菜单快捷方式和 `Uninstall.exe` 存在。
+- 官方 CLI 1.18.2 → 安装版桌面：接收 1024 B `source.bin`，SHA-256 `5f70bf18...eaf10ace3c6ef` 一致。
+- 安装版桌面 → 官方 CLI 1.18.2：发送 1024 B `app-to-official.bin`，官方 CLI 显示 `Received 1 file`，SHA-256 `9b6ce55f...b378ce7c2a` 一致；没有 `.tmp`/`.part` 残留。
+- 卸载退出码 0；安装目录和开始菜单快捷方式均移除。
+- **环境限制：** 本次使用当前 Windows 用户和隔离的临时 `APPDATA`，不是全新 Windows 用户或虚拟机；当前环境没有可用的管理员权限、Windows Sandbox 或第二用户会话，因此不能把这次记录写成“干净 OS 用户”通过。
+- 未覆盖：真实全新 Windows 用户/虚拟机、SmartScreen 交互、代码签名、自动更新、目标官方 GUI 1.18.2 互通。
+
+## 23. 记录规则
 
 - 每次执行检查后更新日期、命令、环境和结果；无法执行的项目保持明确标注。
 - 不在 README 或功能文档里另写一份测试计数或命令结果；这些文档链接到本页。

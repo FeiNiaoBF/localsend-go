@@ -1,0 +1,61 @@
+name: Unverified claim
+description: The docs claim support, but no measurement backs it
+title: "verify: "
+labels: ["unverified"]
+body:
+  - type: markdown
+    attributes:
+      value: Content may be written in Chinese or English.
+
+  - type: textarea
+    id: claim
+    attributes:
+      label: What is claimed
+      description: Quote the sentence and link where it lives.
+      placeholder: |
+        README claims the CLI runs on Linux/macOS.
+        docs/verification.md section 3 says only Windows 11 x64 was tested.
+    validations:
+      required: true
+
+  - type: textarea
+    id: gap
+    attributes:
+      label: What has actually been measured
+      description: The strongest existing evidence, and which part of the claim it does not cover.
+    validations:
+      required: true
+
+  - type: textarea
+    id: test
+    attributes:
+      label: The test that would close this
+      description: |
+        Name the machine, the peer, and the command. "Test it on Linux" is not a test.
+      placeholder: |
+        WSL2 Ubuntu 24.04, separate -identity dir, send 1 MiB to official CLI 1.18.2.
+        Compare SHA-256 on both ends. Add a section to docs/verification.md.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance-agent
+    attributes:
+      label: Acceptance, agent-verifiable
+      description: |
+        Anything an agent can check without a second machine, such as the doc
+        update landing or the stated command being valid. If none exists, write
+        "none" so the agent knows to stop instead of guessing.
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance-human
+    attributes:
+      label: Acceptance, needs a person
+      description: The measurement itself. This is the whole point of the issue.
+      placeholder: |
+        - Record the SHA-256 from both ends in docs/verification.md
+        - Note what remains untested, e.g. only one network, no VLAN
+    validations:
+      required: true

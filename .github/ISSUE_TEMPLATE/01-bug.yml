@@ -1,0 +1,123 @@
+name: Bug report
+description: Something behaves differently from what the docs claim
+title: "fix: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe what you see, not what you think causes it. Put the suspected cause in Evidence, marked as unverified. A wrong guess about the cause must not invalidate the report.
+
+        Content may be written in Chinese or English.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you observed, in steps someone else can repeat. Not source line numbers.
+      placeholder: |
+        With no other LocalSend peer on the LAN, opening the desktop app shows a
+        spinner and "正在搜索附近设备…" on the right panel. It is still spinning
+        after ten minutes. No control on the page is clickable.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: Which doc, decision record, or README line says otherwise? Link it.
+      placeholder: |
+        README line 30 says announcements repeat every 30s and devices expire after
+        2 minutes. Empty for 3s and empty for 10min should not look identical.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Without these the issue cannot be closed.
+      placeholder: |
+        1. Make sure no other LocalSend device is running on the LAN
+        2. go run -tags mygo ./cmd/desktop
+        3. Watch the right panel for ten minutes
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release tag, or the commit you built from.
+      placeholder: v0.1.0
+    validations:
+      required: true
+
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: Windows 11 24H2 x64
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: |
+        Log excerpt, screenshot, or source location. Paste text, not a summary.
+        Mark any guess about the cause as unverified.
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance-agent
+    attributes:
+      label: Acceptance, agent-verifiable
+      description: |
+        Checks an agent can run unattended and judge pass or fail with no human
+        watching. Commands and test names. If this section is empty, an agent
+        must not close the issue.
+      placeholder: |
+        - gofmt -l . prints nothing
+        - go vet ./... passes
+        - go test ./... -count=1 passes
+        - go test -tags mygo ./cmd/desktop -count=1 passes, including a new test
+          that renders the empty state past its timeout and asserts no Spinner
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance-human
+    attributes:
+      label: Acceptance, needs a person
+      description: |
+        Checks that need eyes on the UI or a second machine. An agent stops at
+        verifying the section above and leaves the issue open for this one.
+      placeholder: |
+        - No peer present, start the app: spinner is replaced by static text and a
+          refresh control within 10s
+        - Click refresh: returns to searching, then falls back after 10s
+        - Run `go run ./cmd/cli -alias "Peer"` on another machine: a device card
+          appears within 30s
+    validations:
+      required: false
+
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: Boundaries
+      description: |
+        What this change touches, and what it must not. Name anything that would
+        require a decision record under AGENTS.md, or say explicitly that none apply.
+      placeholder: |
+        Touches internal/app (announce passthrough, UIConfig field) and cmd/desktop
+        (timeout state, refresh control). Does not change wire behavior, receive
+        authorization defaults, or public CLI flags, so no decision record applies.
+
+        Out of scope: devices never expiring from the list. Filed separately.
+    validations:
+      required: false

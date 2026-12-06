@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://github.com/FeiNiaoBF/localsend-go/tree/main/docs
+    about: Architecture, protocol wire contract, decisions, verification record.
+  - name: Security
+    url: https://github.com/FeiNiaoBF/localsend-go/blob/main/docs/decisions/0001-tls-trust-boundaries.md
+    about: TLS trust and receive authorization boundaries. Read before reporting.

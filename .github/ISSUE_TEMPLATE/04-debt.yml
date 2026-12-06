@@ -1,0 +1,61 @@
+name: Debt
+description: Structure or behavior that should change while the outside stays the same
+title: "refactor: "
+labels: ["debt"]
+body:
+  - type: markdown
+    attributes:
+      value: Content may be written in Chinese or English.
+
+  - type: textarea
+    id: now
+    attributes:
+      label: What is wrong now
+      description: |
+        The concrete pain. Something that cost you time, or a seam that forced a
+        test to cheat.
+      placeholder: |
+        internal/app tests construct the real HTTP server, so a receive-authorization
+        change cannot be tested without a socket.
+    validations:
+      required: true
+
+  - type: textarea
+    id: after
+    attributes:
+      label: What it should look like
+      description: Name the seam, the package boundary, or the guard in internal/repo.
+    validations:
+      required: true
+
+  - type: textarea
+    id: unchanged
+    attributes:
+      label: What must not change
+      description: Wire behavior, CLI flags, receive defaults. Anything observable from outside.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance-agent
+    attributes:
+      label: Acceptance, agent-verifiable
+      description: |
+        The refactor is done when existing tests pass unchanged and the dependency
+        graph guard still holds. State the exact commands.
+      placeholder: |
+        - go vet ./... passes
+        - go test ./... -count=1 passes with no existing test modified
+        - go test ./internal/repo -count=1 passes, dependency graph unchanged
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance-human
+    attributes:
+      label: Acceptance, needs a person
+      description: |
+        For a refactor this is usually "none", because tests carry the proof. Write
+        "none" explicitly rather than leaving it empty.
+    validations:
+      required: false

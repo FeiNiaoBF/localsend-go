@@ -1,0 +1,76 @@
+name: Feature
+description: A capability the project does not have yet
+title: "feat: "
+labels: ["feat"]
+body:
+  - type: markdown
+    attributes:
+      value: Content may be written in Chinese or English.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What can you not do today
+      description: Describe the situation, not the solution. If a workaround exists, name it.
+      placeholder: |
+        Two devices on the same LAN only see each other after both are restarted.
+        Workaround: restart the app.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should happen instead
+      description: Sketch the behavior. Write it the way docs/protocol.md would describe it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: cost
+    attributes:
+      label: What this would cost
+      description: |
+        Which boundary does it touch? See docs/decisions/README.md. Changing TLS
+        trust, receive authorization defaults, wire behavior, or public CLI flags
+        requires a decision record before code.
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance-agent
+    attributes:
+      label: Acceptance, agent-verifiable
+      description: |
+        Checks an agent can run unattended and judge pass or fail with no human
+        watching. Name the command or the test. If this section is empty, an agent
+        must not close the issue.
+      placeholder: |
+        - go test ./internal/app -run TestAnnouncePassthrough -count=1 passes
+        - go vet ./... passes
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance-human
+    attributes:
+      label: Acceptance, needs a person
+      description: |
+        Checks that need eyes on the UI or a second machine. An agent stops at the
+        section above and leaves the issue open for this one.
+      placeholder: |
+        - Restart one device: the other sees it within 5s without a restart
+        - Interop with official LocalSend CLI 1.18.2 still works, SHA-256 matches
+    validations:
+      required: true
+
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: Boundaries
+      description: What this change touches, and what it must not.
+      placeholder: |
+        Touches internal/discovery and internal/app. Does not change the multicast
+        group, port, or payload encoding.
+    validations:
+      required: false

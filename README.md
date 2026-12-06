@@ -124,6 +124,8 @@ HTTP 模式没有身份认证，Token 和 IP 绑定只能防止误用，不能�
 | 修改发现、接收或发送 | [发现](docs/discovery.md), [接收](docs/transfer.md), [发送](docs/send.md) |
 | 知道跑过什么、什么还没验证 | [验证记录](docs/verification.md) |
 | 查看版本和已知限制 | [更新日志](CHANGELOG.md) |
+| 提交一个问题或想法，或者看 issue 怎么修怎么发版 | [研发流程](docs/workflow.md), [标签约定](.github/labels.md) |
+| 知道最近的改动踩过什么坑 | [教训记录](LESSONS.md) |
 | 了解早期协议适配评估 | [2026-11-11 前期检查](docs/archive/2026-11-11-initial-assessment.md) |
 | 看后续阶段和桌面计划 | [路线图](docs/roadmap.md) |
 | 理解决策背景和取舍 | [决策记录](docs/decisions/README.md) |

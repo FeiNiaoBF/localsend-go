@@ -1,6 +1,8 @@
 # 标签
 
-只按类别分，五个。状态不进标签，open 与 closed 就是状态。
+两栏：类别是它是什么，闸门是现在能不能动。
+
+## 类别
 
 | 标签 | 用途 |
 | --- | --- |
@@ -12,6 +14,16 @@
 
 判据是外部能不能观察到变化。观察得到是 `feat`，观察不到是 `debt`。
 
+## 闸门
+
+| 标签 | 用途 | agent 怎么做 |
+| --- | --- | --- |
+| `needs-triage` | 外部提交，还没人看过 | 不碰，等人改写并摘标签 |
+| `blocked` | 需要人先决定或提供环境 | 不认领，说了也没用 |
+| `awaiting-verify` | 自动验收已过，等人验 | 不关，等人验完再关 |
+
+前两个拦的是「不该做」，第三个拦的是「做完了但没验」。没有这三个标签，循环只会在 `bug` 和 `feat` 之间空转，最终把没验完的东西关掉。
+
 ## 建齐这些标签
 
 ```powershell
@@ -20,6 +32,10 @@ gh label create debt --color "c5def5" --description "Structure problem, outside 
 gh label create unverified --color "fbca04" --description "Claimed in docs, never measured"
 gh label create docs --color "0075ca" --description "Only produces understanding or documentation"
 gh label edit bug --color "d73a4a" --description "Behavior differs from what the docs claim"
+
+gh label create needs-triage --color "e4e669" --description "External report, not reviewed yet"
+gh label create blocked --color "b60205" --description "Needs a decision or an environment only a person has"
+gh label create awaiting-verify --color "0e8a16" --description "Agent acceptance passed, waiting for a human"
 ```
 
 GitHub 自带的 `good first issue`、`help wanted`、`wontfix`、`duplicate`、`invalid`、`question`、`accessibility` 一律删除。单人项目用不上，留着只会让人在选标签时犹豫。

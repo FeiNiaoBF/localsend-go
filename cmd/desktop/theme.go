@@ -40,18 +40,19 @@ const (
 	pagePad        float32 = 22
 	workbenchGrow  float32 = 64
 	devicesGrow    float32 = 36
-	dialogWidth    float32 = 500
-	settingsWidth  float32 = 560
-	pageGap        float32 = 14
-	pillDot        float32 = 8
-	avatarSize     float32 = 28
-	iconButton     float32 = 36
-	removeButton   float32 = 28
-	pickButtonW    float32 = 220
-	pickButtonH    float32 = 54
-	sendButtonH    float32 = 40
-	offerListMaxH  float32 = 170
-	percentLimit   float32 = 92
+
+	dialogWidth   float32 = 500
+	settingsWidth float32 = 560
+	pageGap       float32 = 14
+	pillDot       float32 = 8
+	avatarSize    float32 = 28
+	iconButton    float32 = 36
+	removeButton  float32 = 28
+	pickButtonW   float32 = 220
+	pickButtonH   float32 = 54
+	sendButtonH   float32 = 40
+	offerListMaxH float32 = 170
+	percentLimit  float32 = 92
 )
 
 // desktopTheme returns the one theme the app uses. Every color in the UI comes

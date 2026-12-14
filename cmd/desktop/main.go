@@ -43,11 +43,13 @@ func main() {
 	mygo.App.WhenReady(func() {
 		state.mu.Lock()
 		state.win = mygo.NewWindow(mygo.WindowOptions{
-			Title:     "LocalSend Go",
-			Width:     1180,
-			Height:    760,
-			MinWidth:  900,
-			MinHeight: 600,
+			Title:  "LocalSend Go",
+			Width:  1180,
+			Height: 760,
+			// The device column needs room for a name, an address and a
+			// full-width send button; below this the two panels stop fitting.
+			MinWidth:  1020,
+			MinHeight: 640,
 			Content:   ui.View(state.view),
 		})
 		win := state.win

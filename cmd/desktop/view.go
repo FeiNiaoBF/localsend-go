@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
@@ -100,11 +101,8 @@ func renderWorkbenchActions(c *ui.Context, pick func(bool), clear func()) {
 
 func (s *HomeViewState) renderDevices(c *ui.Context, m pageModel) {
 	panel(c).Grow(devicesGrow).Basis(0).Gap(panelHeaderGap).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Textf(c, "附近设备 (%d)", len(m.devices)).FontSize(typeTitle).Bold()
-			ui.Spacer(c).Grow(1)
-			meta(c, "局域网")
-		})
+		ui.Textf(c, "附近设备 (%d)", len(m.devices)).FontSize(typeTitle).Bold().
+			SingleLine().Ellipsis("…")
 		if len(m.devices) == 0 {
 			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
 				ui.Spinner(c)
@@ -128,12 +126,15 @@ func (s *HomeViewState) renderDevices(c *ui.Context, m pageModel) {
 func (s *HomeViewState) renderSendButton(c *ui.Context, m pageModel) {
 	target := targetRow(m)
 	sendable := sendableRow(m)
-	ready := sendable != nil && len(m.selected) > 0
+	busy := sendable != nil && sendInFlight(sendable.send)
+	ready := sendable != nil && len(m.selected) > 0 && !busy
 
 	var label string
 	switch {
+	case busy:
+		label = "正在发送"
 	case sendable != nil:
-		label = "发送到 " + sendable.alias
+		label = "发送给 " + sendable.alias
 	case target != nil:
 		label = target.alias + " 已离线"
 	case len(m.devices) > 0:
@@ -142,10 +143,29 @@ func (s *HomeViewState) renderSendButton(c *ui.Context, m pageModel) {
 		label = "等待附近设备"
 	}
 
-	if ui.PrimaryButton(c, label).FillWidth().Height(sendButtonH).
-		Radius(radiusControl).Disabled(!ready).Clicked() && ready {
+	// One button either way. A filled primary that cannot be pressed reads as a
+	// live control, so the unavailable state is drawn as the quiet kind.
+	if !ready {
+		ui.Button(c, label).FillWidth().Height(sendButtonH).Radius(radiusControl).
+			Background(c.Theme().Surface).Border(hairline, c.Theme().Border).
+			TextColor(c.Theme().TextMuted).Disabled(true)
+		return
+	}
+	if ui.PrimaryButton(c, label).FillWidth().Height(sendButtonH).Radius(radiusControl).Clicked() {
 		s.sendTo(*sendable.device)
 	}
+}
+
+// sendInFlight reports whether a send is running or still being cancelled.
+func sendInFlight(send *sendSnapshot) bool {
+	if send == nil {
+		return false
+	}
+	switch send.state {
+	case app.SendPreparing, app.SendUploading:
+		return true
+	}
+	return send.cancelling
 }
 
 // targetRow returns the listed row matching the target, nil when the target is
@@ -192,9 +212,9 @@ func (s *HomeViewState) renderDeviceCard(c *ui.Context, row deviceRow, selected 
 				Background(t.SurfacePressed).Center().Label(row.alias).Children(func() {
 				ui.Text(c, initials(row.alias)).FontSize(typeMeta).Bold().TextColor(t.TextMuted)
 			})
-			ui.Column(c).Grow(1).Gap(2).Children(func() {
-				ui.Text(c, row.alias).FontSize(typeBody).Bold()
-				meta(c, row.address)
+			ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
+				ui.Text(c, row.alias).FontSize(typeBody).Bold().SingleLine().Ellipsis("…")
+				ui.Text(c, row.address).FontSize(typeMeta).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 			})
 			if row.offline {
 				ui.Text(c, "离线").FontSize(typeMeta).TextColor(t.Danger)
@@ -214,7 +234,6 @@ func (s *HomeViewState) renderSendState(c *ui.Context, key string, send sendSnap
 		if file == "" {
 			file = "准备传输…"
 		}
-		ui.Text(c, file).FontSize(typeMeta).TextColor(t.Text).Wrap()
 		progress := 0.0
 		if send.total > 0 {
 			progress = float64(send.bytes) / float64(send.total)
@@ -222,19 +241,25 @@ func (s *HomeViewState) renderSendState(c *ui.Context, key string, send sendSnap
 				progress = 1
 			}
 		}
-		ui.Progress(c, progress)
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+		// The card sits inside the device list's scroll viewport, so it holds
+		// three lines at most: the file with its percent, the bar, and the
+		// actions. Stacked wider, its own cancel button fell below the fold.
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, file).FontSize(typeMeta).TextColor(t.Text).Grow(1).SingleLine().Ellipsis("…")
 			metaTextf(c, "%.0f%%", progress*100)
-			ui.Spacer(c).Grow(1)
+		})
+		ui.Progress(c, progress)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			if send.rate > 0 {
 				meta(c, formatRate(send.rate))
 			}
+			ui.Spacer(c).Grow(1)
+			if send.cancelling {
+				ui.Text(c, "正在取消…").FontSize(typeMeta).TextColor(t.Warning)
+			} else if quietButton(c, "取消").Clicked() {
+				s.cancelSend(key)
+			}
 		})
-		if send.cancelling {
-			ui.Text(c, "正在取消…").FontSize(typeMeta).TextColor(t.Warning)
-		} else if quietButton(c, "取消").Clicked() {
-			s.cancelSend(key)
-		}
 	case app.SendCompleted:
 		sendResult(c, "发送完成", t.Success, true, s.resetSend, key)
 	case app.SendCancelled:
@@ -331,15 +356,30 @@ func dialog(c *ui.Context, width float32, content func()) {
 	})
 }
 
-// initials returns up to two leading letters for a device mark, one per word.
-// A name of one word gets its first letter only.
+// initials returns the mark for a device: two leading letters of a Latin name,
+// one per word, and the first character of a name that starts with a CJK
+// character, which is already a word on its own. Mixing the two rules gives
+// marks like "A手" for "Android 手机", which read as neither.
 func initials(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	first := []rune(name)[0]
+	if unicode.Is(unicode.Han, first) || unicode.Is(unicode.Hiragana, first) ||
+		unicode.Is(unicode.Katakana, first) || unicode.Is(unicode.Hangul, first) {
+		return string(first)
+	}
+
 	var out []rune
 	atWord := true
 	for _, r := range name {
 		if r == ' ' || r == '-' || r == '_' {
 			atWord = true
 			continue
+		}
+		if unicode.Is(unicode.Han, r) {
+			break
 		}
 		if atWord {
 			out = append(out, unicode.ToUpper(r))

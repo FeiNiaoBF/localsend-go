@@ -113,7 +113,7 @@ func TestSendButtonNamesTheSelectedTarget(t *testing.T) {
 			key: "fp-1", alias: "Studio-PC", address: "192.168.1.77", device: &device,
 		}},
 	})
-	if !selected.HasText("发送到 Studio-PC") {
+	if !selected.HasText("发送给 Studio-PC") {
 		t.Errorf("the button does not name the target; texts = %v", selected.Texts())
 	}
 }
@@ -342,6 +342,23 @@ func TestInitialsTakesOneLetterPerWord(t *testing.T) {
 		{"localhost", "L"},
 		{"", ""},
 		{"  spaced  name  ", "SN"},
+	}
+	for _, c := range cases {
+		if got := initials(c.in); got != c.want {
+			t.Errorf("initials(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// A CJK name is a word per character, so "Android 手机" must not become "A手":
+// that mark is neither an abbreviation nor a character.
+func TestInitialsKeepsCJKNamesToOneCharacter(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"Android 手机", "A"},
+		{"手机", "手"},
+		{"我的电脑", "我"},
+		{"東京のPC", "東"},
+		{"안드로이드", "안"},
 	}
 	for _, c := range cases {
 		if got := initials(c.in); got != c.want {

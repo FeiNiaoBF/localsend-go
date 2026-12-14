@@ -1,0 +1,780 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LocalSend Go，页面设计与开发交接</title>
+<style>
+  /* 文档外壳：中性灰底、白纸面、细分隔线。颜色只在这里定义一次。 */
+  :root {
+    --doc-stage: #ececee;
+    --doc-surface: #ffffff;
+    --doc-ink: #1b1d21;
+    --doc-muted: #5f636b;
+    --doc-rule: #d8dade;
+    --doc-rule-soft: #ececef;
+    --doc-accent: #2a52d6;
+    --doc-tag: #f4f5f7;
+
+    /* 产品令牌：取自 cmd/desktop/theme.go，深色是当前唯一实现的主题。 */
+    --app-bg: #08121b;
+    --app-surface: #0f1d29;
+    --app-hover: #142737;
+    --app-raised: #183044;
+    --app-border: #29475a;
+    --app-track: #1b3346;
+    --app-text: #e2f4ff;
+    --app-muted: #83a2b4;
+    --app-accent: #76dcff;
+    --app-accent-hover: #9ae8ff;
+    --app-accent-ink: #06131b;
+    --app-success: #77e6ae;
+    --app-warning: #ffd18a;
+    --app-danger: #ff8296;
+    --app-scrim: rgba(2, 7, 12, 0.74);
+
+    --app-r-panel: 16px;
+    --app-r-control: 8px;
+
+    --doc-font: system-ui, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --doc-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    --doc-notes: 21rem;
+    --doc-inset: 1.25rem;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--doc-stage);
+    color: var(--doc-ink);
+    font-family: var(--doc-font);
+    font-size: 13px;
+    line-height: 1.6;
+    font-synthesis: none;
+  }
+
+  .doc-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.5rem;
+    padding: 0.625rem var(--doc-inset);
+    background: var(--doc-surface);
+    border-bottom: 0.5px solid var(--doc-rule);
+  }
+  .doc-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  .doc-header p { margin: 0; color: var(--doc-muted); font-size: 12px; }
+
+  .doc-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--doc-notes);
+    background: var(--doc-surface);
+  }
+
+  .doc-canvas {
+    min-width: 0;
+    padding: var(--doc-inset);
+    background: var(--doc-stage);
+    display: grid;
+    gap: 1rem;
+    align-content: start;
+  }
+
+  .doc-canvas-slot { container-name: canvas; container-type: inline-size; min-width: 0; }
+
+  .doc-frame-label {
+    margin: 0 0 0.375rem;
+    color: var(--doc-muted);
+    font-size: 12px;
+  }
+
+  .doc-notes {
+    padding: 1rem var(--doc-inset) 2rem;
+    border-left: 0.5px solid var(--doc-rule);
+    background: var(--doc-surface);
+  }
+  .doc-notes h2 { margin: 0 0 0.25rem; font-size: 15px; font-weight: 600; }
+  .doc-notes > p { margin: 0 0 1.25rem; color: var(--doc-muted); font-size: 12px; }
+  .doc-note { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); padding: 0.875rem 0; border-top: 0.5px solid var(--doc-rule-soft); }
+  .doc-note::before { content: counter(doc-note); counter-increment: doc-note; color: var(--doc-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .doc-note > * { grid-column: 2; margin: 0; }
+  .doc-note h3 { font-size: 13px; font-weight: 600; margin-bottom: 0.25rem; }
+  .doc-note p { color: var(--doc-muted); }
+  .doc-note p + p { margin-top: 0.375rem; }
+  .doc-note strong { color: var(--doc-ink); font-weight: 600; }
+  .doc-notes-list { counter-reset: doc-note; }
+
+  .doc-overview { width: 100%; border-collapse: collapse; margin-top: 0.375rem; color: var(--doc-muted); }
+  .doc-overview th, .doc-overview td { padding: 0.3125rem 0.375rem; text-align: left; vertical-align: top; border-bottom: 0.5px solid var(--doc-rule-soft); }
+  .doc-overview thead th { color: var(--doc-ink); font-weight: 600; font-size: 12px; }
+  .doc-overview tbody th { color: var(--doc-ink); font-weight: 400; }
+  .doc-overview b { display: block; color: var(--doc-ink); font-weight: 600; }
+  .doc-overview span { font-size: 12px; }
+
+  .doc-handoff { padding: 1.5rem var(--doc-inset) 3rem; background: var(--doc-surface); border-top: 0.5px solid var(--doc-rule); }
+  .doc-handoff h2 { margin: 0 0 0.25rem; font-size: 15px; font-weight: 600; }
+  .doc-handoff > p { margin: 0 0 0.75rem; color: var(--doc-muted); font-size: 12px; }
+  .doc-handoff pre {
+    margin: 0;
+    padding: 1rem;
+    max-height: 32rem;
+    overflow: auto;
+    background: var(--doc-tag);
+    border: 0.5px solid var(--doc-rule);
+    border-radius: 0;
+    font-family: var(--doc-mono);
+    font-size: 12px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    color: var(--doc-ink);
+  }
+  .doc-handoff pre:focus-visible { outline: 2px solid var(--doc-accent); outline-offset: 2px; }
+
+  /* 区域标签：每个有意义的区域左上角一个，名字与说明栏、交接提示词一致。
+     区域内每个容器给它留出 1.5rem 的首行空间，标签不压正文。 */
+  .doc-tag {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 0.375rem;
+    padding: 0.1875rem 0.4375rem;
+    background: var(--app-raised);
+    color: var(--app-muted);
+    font-size: 12px;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+  .doc-tag b { color: var(--app-accent); font-weight: 600; }
+
+  /* ---------- 产品界面 ---------- */
+
+  .app {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 34rem;
+    min-width: 0;
+    background: var(--app-bg);
+    color: var(--app-text);
+    font-family: var(--doc-font);
+    font-size: 13px;
+    line-height: 1.5;
+    color-scheme: dark;
+    overflow: hidden;
+  }
+
+  .app-top {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1.75rem 1.25rem 0.75rem;
+    border-bottom: 0.5px solid var(--app-border);
+  }
+  .app-brand { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; }
+  .app-mark {
+    width: 1.375rem; height: 1.375rem;
+    border-radius: var(--app-r-control);
+    background: var(--app-accent);
+    color: var(--app-accent-ink);
+    display: grid; place-items: center;
+    font-size: 12px; font-weight: 700;
+  }
+  .app-top-right { margin-left: auto; display: flex; align-items: center; gap: 0.5rem; }
+  .app-identity {
+    display: inline-flex; align-items: center; gap: 0.4375rem;
+    padding: 0.3125rem 0.6875rem;
+    border: 0.5px solid var(--app-border);
+    border-radius: var(--app-r-control);
+    background: var(--app-surface);
+    font-size: 12px;
+  }
+  .app-dot { width: 0.375rem; height: 0.375rem; border-radius: 50%; background: var(--app-success); }
+  .app-icon {
+    width: 1.875rem; height: 1.875rem;
+    display: grid; place-items: center;
+    border: 0.5px solid var(--app-border);
+    border-radius: var(--app-r-control);
+    background: var(--app-surface);
+    color: var(--app-muted);
+    font-size: 13px;
+    padding: 0;
+  }
+
+  .app-body {
+    display: grid;
+    grid-template-columns: 18.25rem minmax(0, 1fr);
+    min-height: 0;
+    padding: 1.25rem;
+    gap: 1.125rem;
+  }
+
+  .app-panel {
+    position: relative;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    min-height: 0;
+    border: 0.5px solid var(--app-border);
+    border-radius: var(--app-r-panel);
+    background: var(--app-surface);
+    overflow: hidden;
+  }
+  .app-panel-head {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding: 1.75rem 1.25rem 0.75rem;
+  }
+  .app-panel-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+  .app-status { margin-left: auto; color: var(--app-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+  .app-list { list-style: none; margin: 0; padding: 0 0.625rem 0.625rem; overflow: auto; min-height: 0; }
+  .app-device { padding: 0.625rem 0.625rem 0.75rem; border-radius: var(--app-r-control); }
+  .app-device + .app-device { margin-top: 0.25rem; }
+  .app-device.is-selected { background: var(--app-hover); }
+  .app-device-row { display: flex; align-items: center; gap: 0.625rem; }
+  .app-avatar {
+    flex: none;
+    width: 2rem; height: 2rem;
+    display: grid; place-items: center;
+    border-radius: 50%;
+    background: var(--app-raised);
+    color: var(--app-text);
+    font-size: 12px; font-weight: 600;
+  }
+  .app-device-text { min-width: 0; display: grid; gap: 0.0625rem; }
+  .app-device-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app-device-meta { color: var(--app-muted); font-size: 12px; }
+  .app-device-state { margin-left: auto; flex: none; font-size: 12px; }
+  .app-state-ok { color: var(--app-success); }
+  .app-state-warn { color: var(--app-danger); }
+  .app-state-accent { color: var(--app-accent); }
+
+  .app-bar { display: block; height: 3px; margin: 0.5rem 0 0.375rem; background: var(--app-track); border-radius: 2px; overflow: hidden; }
+  .app-bar-fill { display: block; height: 100%; background: var(--app-accent); }
+  .app-device-foot { display: flex; align-items: baseline; gap: 0.5rem; color: var(--app-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .app-device-foot .app-inline-action { margin-left: auto; }
+
+  .app-drop {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 0.5rem;
+    margin: 0 1.25rem 0.75rem;
+    padding: 1rem;
+    border: 0.5px dashed var(--app-border);
+    border-radius: var(--app-r-control);
+    color: var(--app-muted);
+    font-size: 12px;
+    text-align: center;
+  }
+  .app-drop.is-hidden { display: none; }
+  .app-drop-text { color: var(--app-text); font-size: 13px; }
+
+  .app-files { list-style: none; margin: 0; padding: 0 1.25rem 0.75rem; overflow: auto; min-height: 0; }
+  .app-file { display: flex; align-items: center; gap: 0.625rem; padding: 0.5625rem 0; }
+  .app-file + .app-file { border-top: 0.5px solid var(--app-border); }
+  .app-file-kind {
+    flex: none;
+    width: 1.75rem; height: 1.75rem;
+    display: grid; place-items: center;
+    border-radius: var(--app-r-control);
+    background: var(--app-raised);
+    color: var(--app-muted);
+    font-size: 12px;
+  }
+  .app-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app-file-size { margin-left: auto; flex: none; color: var(--app-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .app-file.is-invalid .app-file-name { color: var(--app-danger); }
+  .app-file-note { flex: none; color: var(--app-danger); font-size: 12px; }
+
+  .app-actions {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 1.75rem 1.25rem 0.75rem;
+    border-top: 0.5px solid var(--app-border);
+  }
+  .app-actions > * { white-space: nowrap; }
+  .app-total { color: var(--app-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .app-actions button + button { margin-left: 0; }
+  .app-actions .app-primary { margin-left: auto; }
+
+  .app-primary {
+    padding: 0.5rem 1rem;
+    border: 0;
+    border-radius: var(--app-r-control);
+    background: var(--app-accent);
+    color: var(--app-accent-ink);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .app-primary.is-disabled { background: var(--app-raised); color: var(--app-muted); }
+  .app-ghost {
+    padding: 0.4375rem 0.75rem;
+    border: 0.5px solid var(--app-border);
+    border-radius: var(--app-r-control);
+    background: var(--app-surface);
+    color: var(--app-muted);
+    font-size: 13px;
+  }
+  .app-inline-action {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--app-muted);
+    font-size: 12px;
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+  }
+  .app-inline-action.is-danger { color: var(--app-danger); }
+  .app-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--app-accent);
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+  }
+
+  .app-notice {
+    margin: 0 1.25rem 0.75rem;
+    padding: 0.4375rem 0.625rem;
+    border-radius: var(--app-r-control);
+    background: var(--app-raised);
+    color: var(--app-warning);
+    font-size: 12px;
+  }
+
+  /* 接收弹窗：演示态，压在首页之上。stage 直接放在 app 的网格里，
+     自己也要撑满那一行，里面的面板才有高度。 */
+  .app-stage { position: relative; display: grid; min-width: 0; min-height: 0; padding: 1.25rem; }
+  .app-scrim {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 1.5rem;
+    background: var(--app-scrim);
+  }
+  .app-dialog {
+    position: relative;
+    width: min(30rem, 100%);
+    display: grid;
+    gap: 0.75rem;
+    padding: 1.25rem;
+    border: 0.5px solid var(--app-border);
+    border-radius: var(--app-r-panel);
+    background: var(--app-surface);
+  }
+  .app-dialog h2 { margin: 0; font-size: 20px; font-weight: 600; }
+  .app-dialog-sub { margin: 0; color: var(--app-muted); font-size: 12px; }
+  .app-receive { list-style: none; margin: 0; padding: 0; }
+  .app-receive li { display: flex; align-items: center; gap: 0.5rem; padding: 0.375rem 0; }
+  .app-receive li + li { border-top: 0.5px solid var(--app-border); }
+  .app-receive-meta { margin: 0; color: var(--app-muted); font-size: 12px; }
+  .app-receive-meta strong { color: var(--app-text); font-weight: 400; }
+  .app-dialog-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.25rem; }
+  .app-trust { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--app-success); font-size: 12px; }
+
+  /* 窄画布：设备栏摞到工作区上方，限高并自己滚动，不挤掉工作区。
+     这个分支只在文档预览里出现；应用最小窗口 900×600 仍走两栏。 */
+  @container canvas (max-width: 52rem) {
+    .app { height: auto; }
+    .app-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .app-list { max-height: 13rem; }
+    .app-files { min-height: 6rem; }
+    /* 弹窗压在内容之上，高度不再由 auto 决定：给它自己一个固定舞台。 */
+    .app-stage { min-height: 26rem; }
+  }
+
+  @media (max-width: 62rem) {
+    .doc-layout { grid-template-columns: minmax(0, 1fr); }
+    .doc-notes { border-left: 0; border-top: 0.5px solid var(--doc-rule); }
+  }
+
+  @media print {
+    body { background: var(--doc-surface); }
+    .doc-layout { grid-template-columns: minmax(0, 1fr); }
+    .app { height: auto; }
+    .doc-handoff pre { max-height: none; overflow: visible; }
+  }
+</style>
+</head>
+<body>
+
+<header class="doc-header">
+  <h1>LocalSend Go</h1>
+  <p>页面设计与开发交接</p>
+</header>
+
+<main class="doc-layout">
+  <section class="doc-canvas" aria-label="页面设计">
+    <div class="doc-canvas-slot">
+
+      <p class="doc-frame-label">发送进行中，含已完成、上传中和已离线三种行状态</p>
+      <div class="app">
+
+        <header class="app-top">
+          <span class="doc-tag"><b>Top-nav</b> 顶部导航，区块级</span>
+          <span class="app-brand"><span class="app-mark">L</span>LocalSend Go</span>
+          <span class="app-top-right">
+            <span class="app-identity"><span class="app-dot"></span>yeekox-PC</span>
+            <button type="button" class="app-icon" aria-label="设置">⚙</button>
+          </span>
+        </header>
+
+        <div class="app-body">
+
+          <aside class="app-panel" aria-label="附近设备">
+            <span class="doc-tag"><b>List View</b> 列表，集合级</span>
+            <div class="app-panel-head">
+              <h3>附近设备</h3>
+              <span class="app-status">3 台，刚刚更新</span>
+            </div>
+            <ul class="app-list">
+              <li class="app-device is-selected">
+                <div class="app-device-row">
+                  <span class="app-avatar">SP</span>
+                  <span class="app-device-text">
+                    <span class="app-device-name">Studio-PC</span>
+                    <span class="app-device-meta">192.168.1.77，已验证</span>
+                  </span>
+                  <span class="app-device-state app-state-ok">已发送</span>
+                </div>
+              </li>
+              <li class="app-device">
+                <div class="app-device-row">
+                  <span class="app-avatar">手</span>
+                  <span class="app-device-text">
+                    <span class="app-device-name">Android 手机</span>
+                    <span class="app-device-meta">192.168.1.23，已验证</span>
+                  </span>
+                </div>
+                <span class="app-bar"><span class="app-bar-fill" style="width: 50%"></span></span>
+                <div class="app-device-foot">
+                  <span>设计稿-v3.fig</span>
+                  <span>50%</span>
+                  <span>12.0 MiB/s</span>
+                  <button type="button" class="app-inline-action">取消</button>
+                </div>
+              </li>
+              <li class="app-device">
+                <div class="app-device-row">
+                  <span class="app-avatar">GL</span>
+                  <span class="app-device-text">
+                    <span class="app-device-name">Gone-Laptop</span>
+                    <span class="app-device-meta">192.168.1.99，未加密</span>
+                  </span>
+                  <span class="app-device-state app-state-warn">已离线</span>
+                </div>
+                <div class="app-device-foot">
+                  <span>连接中断，文件未发出</span>
+                  <button type="button" class="app-inline-action">重试</button>
+                </div>
+              </li>
+            </ul>
+          </aside>
+
+          <div class="app-stage">
+          <section class="app-panel" aria-label="发送工作区">
+            <span class="doc-tag"><b>Stacked Sections</b> 纵向分节，区块级</span>
+            <div class="app-panel-head">
+              <h3>发送到 Studio-PC</h3>
+              <span class="app-status">192.168.1.77，已验证</span>
+            </div>
+
+            <ul class="app-files">
+              <li class="app-file">
+                <span class="app-file-kind">FIG</span>
+                <span class="app-file-name">设计稿-v3.fig</span>
+                <span class="app-file-size">18.0 MiB</span>
+                <button type="button" class="app-inline-action">移除</button>
+              </li>
+              <li class="app-file">
+                <span class="app-file-kind">PDF</span>
+                <span class="app-file-name">季度报告.pdf</span>
+                <span class="app-file-size">8.0 MiB</span>
+                <button type="button" class="app-inline-action">移除</button>
+              </li>
+              <li class="app-file">
+                <span class="app-file-kind">MP4</span>
+                <span class="app-file-name">demo.mp4</span>
+                <span class="app-file-size">240.0 MiB</span>
+                <button type="button" class="app-inline-action">移除</button>
+              </li>
+              <li class="app-file is-invalid">
+                <span class="app-file-kind">ZIP</span>
+                <span class="app-file-name">old.zip</span>
+                <span class="app-file-note">文件不在了</span>
+                <button type="button" class="app-inline-action">移除</button>
+              </li>
+            </ul>
+
+            <div class="app-actions">
+              <span class="doc-tag"><b>CTA Band</b> 行动条，区块级</span>
+              <span class="app-total">4 个文件，266.0 MiB</span>
+              <button type="button" class="app-ghost">添加文件</button>
+              <button type="button" class="app-ghost">清空</button>
+              <button type="button" class="app-primary">发送</button>
+            </div>
+          </section>
+          </div>
+
+        </div>
+      </div>
+
+      <p class="doc-frame-label" style="margin-top: 1.5rem">接收请求，逐次询问模式下出现</p>
+      <div class="app">
+
+        <header class="app-top">
+          <span class="app-brand"><span class="app-mark">L</span>LocalSend Go</span>
+          <span class="app-top-right">
+            <span class="app-identity"><span class="app-dot"></span>yeekox-PC</span>
+            <button type="button" class="app-icon" aria-label="设置">⚙</button>
+          </span>
+        </header>
+
+        <div class="app-stage">
+          <section class="app-panel" aria-label="发送工作区，空闲">
+            <div class="app-panel-head">
+              <h3>发送文件</h3>
+              <span class="app-status">没有选中设备</span>
+            </div>
+            <div class="app-drop" style="margin-top: 0.5rem">
+              <span class="app-drop-text">把文件拖到这里</span>
+              <span>或从本地选择，单次可以选多个</span>
+              <button type="button" class="app-primary">选择文件</button>
+            </div>
+            <div class="app-actions">
+              <span class="app-total">未选择文件</span>
+              <button type="button" class="app-primary is-disabled">发送</button>
+            </div>
+          </section>
+
+          <div class="app-scrim">
+            <div class="app-dialog" role="dialog" aria-modal="true" aria-labelledby="recv-title">
+              <span class="doc-tag"><b>Centered Card</b> 居中卡片，页面级</span>
+              <h2 id="recv-title">收到文件请求</h2>
+              <p class="app-dialog-sub">来自 Android 手机，3 个文件，28.0 MiB</p>
+              <ul class="app-receive">
+                <li>
+                  <span class="app-file-kind">FIG</span>
+                  <span class="app-file-name">设计稿-v3.fig</span>
+                  <span class="app-file-size">18.0 MiB</span>
+                </li>
+                <li>
+                  <span class="app-file-kind">PDF</span>
+                  <span class="app-file-name">季度报告.pdf</span>
+                  <span class="app-file-size">8.0 MiB</span>
+                </li>
+                <li>
+                  <span class="app-file-kind">ZIP</span>
+                  <span class="app-file-name">会议记录.zip</span>
+                  <span class="app-file-size">1.5 MiB</span>
+                </li>
+              </ul>
+              <p class="app-receive-meta">保存到 <strong>C:\Users\yeekox\Downloads\localsend-go</strong></p>
+              <p class="app-trust"><span class="app-dot"></span>发送方证书已验证</p>
+              <div class="app-dialog-actions">
+                <button type="button" class="app-ghost">拒绝</button>
+                <button type="button" class="app-primary">接收</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <aside class="doc-notes" aria-labelledby="notes-title">
+    <h2 id="notes-title">页面说明</h2>
+    <p>条目按页面顺序排列，布局名与画布标签一致</p>
+
+    <div class="doc-notes-list">
+
+      <section class="doc-note">
+        <h3>页面目标</h3>
+        <p>给同一局域网里的自己用。一次会话只做一件事：选文件、选设备、发出去；对方发过来时确认收。</p>
+        <p>不做历史记录、账户、云端传输。判断这页好不好只有一个标准：从打开窗口到开始发送，中间要不要想。</p>
+      </section>
+
+      <section class="doc-note">
+        <h3>布局总览</h3>
+        <table class="doc-overview">
+          <thead><tr><th scope="col">区域</th><th scope="col">布局名，层级</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">页面外壳</th><td><b>Master-Detail</b><span>主从布局，页面级</span></td></tr>
+            <tr><th scope="row">顶栏</th><td><b>Top-nav</b><span>顶部导航，区块级</span></td></tr>
+            <tr><th scope="row">附近设备</th><td><b>List View</b><span>列表，集合级</span></td></tr>
+            <tr><th scope="row">发送工作区</th><td><b>Stacked Sections</b><span>纵向分节，区块级</span></td></tr>
+            <tr><th scope="row">操作条</th><td><b>CTA Band</b><span>行动条，区块级</span></td></tr>
+            <tr><th scope="row">接收请求</th><td><b>Centered Card</b><span>居中卡片，页面级</span></td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="doc-note">
+        <h3>页面外壳</h3>
+        <p>布局：<strong>Master-Detail</strong>，主从布局，页面级。</p>
+        <p>左边是设备清单，右边是发送工作区。设备通常只有一到三台，扫一眼就能定；文件数量和体量没有上限，占宽的那一半。左栏固定 18.25rem，不随窗口伸缩，右栏拿走剩下的全部宽度。</p>
+        <p>这条顺序推翻现在的实现：代码里设备在右、文件在左，而 <code>design/home.html</code> 早已把「左栏设备、右栏发送」写成已确认。选设备是这一页的起点，放在左手边顺着读。</p>
+      </section>
+
+      <section class="doc-note">
+        <h3>顶栏</h3>
+        <p>布局：<strong>Top-nav</strong>，顶部导航，区块级。</p>
+        <p>左边产品标识，右边本机别名和设置入口。别名旁边那个绿点表示本机发现服务在跑，不表示网络好坏。</p>
+        <p>接收模式不在这里显示。它是设置项，改了要重启，顶栏放一个不能点的状态只会让用户以为点得动。</p>
+      </section>
+
+      <section class="doc-note">
+        <h3>附近设备</h3>
+        <p>布局：<strong>List View</strong>，列表，集合级。</p>
+        <p>标题右边是真实发现状态：台数加最近一次更新时间，搜索时换成「搜索中」并带一个刷新按钮。原来那句「局域网」什么信息都没有，删掉。</p>
+        <p>每行：头像、别名、地址与信任状态、当前传输状态。选中行用 <code>--app-hover</code> 铺底，不加侧边色条。</p>
+        <p>传输中那行的状态长在行里：细进度线、文件名、百分比、速率，取消是行尾的文字按钮。原来取消按钮拉满整行宽度，像第二个输入框，占地方又抢注意力。</p>
+        <p>设备离线时行留下，状态变红，给一个重试，用户知道自己那笔发到哪了。</p>
+      </section>
+
+      <section class="doc-note">
+        <h3>发送工作区</h3>
+        <p>布局：<strong>Stacked Sections</strong>，纵向分节，区块级。</p>
+        <p>三段竖着叠：标题、文件队列、操作条。标题写「发送到 Studio-PC」，把目标说出来，用户不用自己记住刚才选了谁。</p>
+        <p>文件行只用一条 0.5px 分隔线，不做卡片。卡片套卡片在这里会把四个文件读成四块独立区域，扫不起来。</p>
+        <p>空状态是一块虚线投放区，里面放主按钮。文件少的时候这块吸收剩余空间，不留一片死白；文件多的时候整块收起，把高度让给队列。</p>
+        <p>失效文件留在队列里并标红，配一行提示。直接删掉会让用户以为选漏了。</p>
+      </section>
+
+      <section class="doc-note">
+        <h3>操作条</h3>
+        <p>布局：<strong>CTA Band</strong>，行动条，区块级。</p>
+        <p>左边总数和总体积，右边主按钮，中间是添加与清空。总量用等宽数字，上传时数字跳动不会把按钮推来推去。</p>
+        <p>主按钮只在文件和设备都就位时点亮，其余时候是灰的，不隐藏。灰着比消失更能说明还差一步。</p>
+      </section>
+
+      <section class="doc-note">
+        <h3>接收请求</h3>
+        <p>布局：<strong>Centered Card</strong>，居中卡片，页面级。</p>
+        <p>覆盖在首页之上，背景压暗。内容是发送方、文件清单、总量、保存目录、信任状态，底部两个按钮。</p>
+        <p>保存目录进了弹窗。设计稿早先把它列为建议，代码里一直没做，用户接收前看不见文件会落到哪。现在写明路径，只读。</p>
+        <p>信任行按协议变化：HTTPS 证书校验通过显示绿色「发送方证书已验证」，HTTP 发送方显示「未加密」，且不用绿色。设计稿只演示了前者。</p>
+        <p>遮罩不关闭，Esc 不代替选择，焦点锁在卡片内。</p>
+      </section>
+
+      <section class="doc-note">
+        <h3>操作与状态</h3>
+        <p>选设备只改选中态，不发文件；点发送才发。现在代码里点设备立刻开始传，选错设备等于传错，而目标设备通常只差一个字母。</p>
+        <p>发送中锁住设备切换和清空，行内显示取消。取消、失败、完成三个终态都保留文件队列，便于重试，清空要另点。</p>
+        <p>画布里的传输进度、设备台数、文件大小都是静态示意，用来评审布局，不是真实数据。</p>
+      </section>
+
+      <section class="doc-note">
+        <h3>布局适配</h3>
+        <p>窗口默认 1180×760，最小 900×600。900 宽时右栏还有约 34rem，两栏都立得住，所以只保留一个窄容器分支：画布窄于 44rem 时设备栏摞到工作区上方并限高，其余不变。</p>
+        <p>那个分支只在文档预览里出现，应用最小窗口不会触发它。</p>
+      </section>
+
+      <section class="doc-note">
+        <h3>确认事项</h3>
+        <p><strong>已确认</strong>：深色中文界面；设备栏在左、发送区在右；三种字号 12、13、15；边框 0.5px；令牌以 <code>cmd/desktop/theme.go</code> 为准；接收请求必须显式接受或拒绝。</p>
+        <p><strong>待你点头</strong>：点设备改选中、由发送按钮发起；删掉「局域网」；弹窗显示保存目录；行内进度改细线；设备行留下离线设备并给重试。</p>
+        <p><strong>待定</strong>：清空是否留独立按钮；是否显示证书指纹；是否只做深色主题。这三项不影响画布上的布局。</p>
+      </section>
+
+    </div>
+  </aside>
+</main>
+
+<section class="doc-handoff" aria-labelledby="prompt-title">
+  <h2 id="prompt-title">Agent 实现提示词</h2>
+  <p>整段选中复制。目标平台与技术栈：Windows 11 x64 桌面应用，MyGo native ui（package ui），Go 1.27.3，入口 cmd/desktop，build tag mygo。本文件是设计意图，不是生产技术选型，不得据此改用 Web 前端。</p>
+
+<pre tabindex="0" aria-label="可复制的实现提示词"><code>你是负责在 localsend-go 仓库里改造桌面首页布局的编码 Agent。先读 AGENTS.md、README.md、docs/architecture.md、cmd/desktop 下的 view.go、model.go、theme.go，以及 internal/app 对外暴露的命令与事件；再按本提示词动手。不要重新决定已确认内容，也不要把建议或待定项当成确定要求。
+
+## 目标平台与技术栈
+- Windows 11 x64，MyGo native ui（package ui），Go 1.27.3，入口 cmd/desktop，build tag mygo。
+- 不引入前端框架、组件库或 Web 状态管理。UI 只通过 internal/app 的命令与事件工作，不 import internal/discovery、internal/transfer、internal/protocol。
+- 保留 model.go 的每帧收集与 view.go 的纯绘制分层，保留 theme.go 作为令牌唯一来源。
+
+## 决策状态
+
+### 已确认
+- 深色中文界面。字号只用 12、13、15 三档；边框只用 0.5px；圆角只用 16（面板、弹窗）与 8（控件）。
+- 页面主从布局：设备栏在左，宽度固定 18.25rem；发送工作区占右侧剩余宽度。
+- 顶栏不显示证书指纹，不显示接收模式状态。
+- 接收请求只在 offered 状态出现，必须显式接受或拒绝；遮罩不关闭弹窗；接受后可取消并调用 app.CancelReceive。
+- 设备信任状态只用「已验证／未加密」与颜色表达；HTTP 设备必须显示未加密警示，不得复用绿色。
+- 失败、取消、拒绝是终态，迟到的进度事件不得把状态改回进行中。
+
+### Agent 建议（尚未确认，实现前向用户确认）
+- 点设备改选中，右侧标题显示「发送到（别名）」，由显式发送按钮发起传输；现在点设备立即发送。
+- 删除设备栏标题右侧的「局域网」，改为真实发现状态：台数加最近更新时间，搜索中显示刷新按钮。
+- 设备行内展示传输：细进度线、文件名、百分比、速率，取消与重试是行尾文字按钮，不加满宽按钮。
+- 设备离线后保留该行，状态标红并提供重试。
+- 接收弹窗显示本次保存目录，只读。
+- 文件行改列表行，一条 0.5px 分隔线，不做卡片。
+- 空状态改为虚线投放区加主按钮；文件少时填充剩余高度，文件多时收起。
+- 主按钮在文件与设备都就位时可用，否则显示为禁用态而非隐藏。
+
+### 待定（不要自行补成产品决定）
+- 「清空」是否保留为独立按钮。
+- 是否显示证书指纹。
+- 是否只做深色主题，还是同时提供浅色。
+- 文件拖放：MyGo 暴露 DragOver、Drop、DropFiles。先确认 native ui 在 Windows 上实际可用，再决定投放区是否接受拖放；不可用时投放区只保留选择文件按钮，视觉不变。
+
+## 实现范围
+改动落在 cmd/desktop（view.go、theme.go，必要时 model.go 增加选中设备字段）与 internal/app（若选中态需要新的只读查询）。不改协议、传输、安全实现，不改接收授权默认值，不改公开 CLI 标志，不新增依赖。选中设备属于 UI 状态，不进 internal/app。
+
+## 组件职责
+- 顶栏：产品标识、本机别名、设置入口。不承担业务状态。
+- 设备栏：呈现 app.Devices 的别名、地址、信任状态与传输状态；选中项驱动右栏标题与发送目标；处理设备移除后的选中回退。
+- 发送工作区：目标说明、文件队列、投放区、失效文件标记；向 app.Send 提交 Target 与路径。
+- 操作条：总量统计、添加、清空、发送。
+- 接收弹窗：呈现 offered 会话、文件清单、总量、保存目录、信任状态；接受、拒绝、取消。
+
+## 布局与交互
+每个区域先写与画布标签一致的布局名：
+- 页面外壳：Master-Detail，主从布局，页面级。左栏固定 18.25rem，右栏 minmax(0, 1fr)。
+- 顶栏：Top-nav，顶部导航，区块级。高度按现有顶部栏，左侧产品标识，右侧别名与设置。
+- 附近设备：List View，列表，集合级。行内上下两段：别名与地址一行，传输状态一行。选中行铺 --app-hover。
+- 发送工作区：Stacked Sections，纵向分节，区块级。标题一行，文件队列可滚动并占满剩余高度，操作条固定在底部。
+- 操作条：CTA Band，行动条，区块级。左统计、右主按钮，中段次操作。
+- 接收请求：Centered Card，居中卡片，页面级。宽度 30rem，内边距 1.25rem，动作靠右。
+- 交互：选中设备只改状态；发送按钮提交；传输中禁用设备切换与清空；取消后状态为已取消；离线设备行保留。
+
+## 关键状态
+- 发现：无设备（搜索中）、设备列表就绪、设备被移除、选中设备被移除。
+- 发送：未选文件（发送禁用）、就绪、准备中、逐文件上传、取消中、已取消、部分失败、全部完成、目标为 HTTP 时的未加密警示。
+- 接收：offered、接受中、逐文件接收、取消、拒绝、失败、完成；接收关闭时不出现弹窗。
+- 文件：文件已不存在（行标红并说明）、同批重复文件（去重后提示）。
+
+## 技术与平台约束
+- ui.Theme 由 desktopTheme 返回，颜色只在那里出现；view 与 model 里不得出现 ui.Hex。
+- 字号与圆角只引用 theme.go 的常量；新增尺寸也进 theme.go。
+- 表格、列表行不加阴影；浮层不加阴影，层级靠背景明度差。
+- 键盘：Tab 可达全部按钮，焦点环用主题的 Focus；接收弹窗内焦点循环。
+- 对照度：正文用 Text，次要文字用 TextMuted，状态色只出现在状态文字与进度填充上。
+
+## 非目标
+- 不实现传输历史、搜索设备、手动刷新以外的发现控制、PIN 授权、部分接受、并行发送、断点续传。
+- 不新增设置项，不改设置弹窗结构。
+- 不调整窗口尺寸、托盘行为、通知。
+- 不修 issue #1 的转圈超时逻辑；本页只把该状态画成有刷新入口的样子。
+
+## 验收条件
+- gofmt -l 无输出；go build ./... ；go vet ./... ；go test ./... -count=1 ；go build -tags mygo ./cmd/desktop ；go test -tags mygo ./cmd/desktop -count=1 全部通过。
+- cmd/desktop 现有渲染测试保持通过，并为新布局补测：选中设备后右栏标题出现别名；无文件时发送按钮为禁用态；离线设备行仍渲染重试。
+- 在 1180×760 与 900×600 两个尺寸实际渲染截图，两栏不重叠、不出现横向滚动，长别名与长文件名不撑破行。
+- 设备栏宽度实测为 18.25rem（按 DPI 换算后误差不超过 1 像素）。</code></pre>
+</section>
+
+</body>
+</html>

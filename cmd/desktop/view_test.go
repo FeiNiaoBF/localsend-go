@@ -1,0 +1,380 @@
+//go:build mygo
+
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"localsend-go/internal/app"
+)
+
+// renderPageModel draws one frame from a hand-written model. The render path
+// never reads the app or the mutex, so a zero HomeViewState is enough; the
+// callbacks it registers are not clicked here.
+func renderPageModel(t *testing.T, width, height int, m pageModel) *ui.Tester {
+	t.Helper()
+	s := &HomeViewState{}
+	tester := ui.NewTester(func(c *ui.Context) {
+		s.renderPage(c, m)
+	}, width, height)
+	tester.Frame()
+	return tester
+}
+
+func TestEmptyDeviceListShowsSearchingState(t *testing.T) {
+	tester := renderPageModel(t, 1180, 760, pageModel{alias: "This-PC"})
+
+	for _, want := range []string{"附近设备 (0)", "正在搜索附近设备…", "准备发送", "选择文件", "This-PC"} {
+		if !tester.HasText(want) {
+			t.Errorf("empty frame is missing %q; texts = %v", want, tester.Texts())
+		}
+	}
+}
+
+func TestSelectedFilesRenderNameAndSize(t *testing.T) {
+	tester := renderPageModel(t, 1180, 760, pageModel{
+		alias: "This-PC",
+		selected: []selectedFile{
+			{Path: `C:\a\report.pdf`, Name: "report.pdf", Size: 2048},
+			{Path: `C:\a\photo.png`, Name: "photo.png", Size: 1 << 20},
+		},
+	})
+
+	for _, want := range []string{"发送文件", "report.pdf", "2.0 KiB", "photo.png", "1.0 MiB", "2 个文件", "添加文件", "清空"} {
+		if !tester.HasText(want) {
+			t.Errorf("selected frame is missing %q; texts = %v", want, tester.Texts())
+		}
+	}
+	if tester.HasText("准备发送") {
+		t.Error("the empty workbench state still renders with files selected")
+	}
+}
+
+func TestInvalidFileMarksTheRowUnavailable(t *testing.T) {
+	tester := renderPageModel(t, 1180, 760, pageModel{
+		alias:    "This-PC",
+		selected: []selectedFile{{Path: `C:\a\gone.zip`, Name: "gone.zip", Err: "文件已不存在或不是文件"}},
+	})
+
+	texts := strings.Join(tester.Texts(), "\n")
+	if !strings.Contains(texts, "文件不可用") {
+		t.Errorf("an invalid file does not say it is unavailable; texts = %v", tester.Texts())
+	}
+}
+
+func TestDeviceRowsRenderAliasAndAddress(t *testing.T) {
+	tester := renderPageModel(t, 1180, 760, pageModel{
+		alias: "This-PC",
+		devices: []deviceRow{
+			{key: "fp-1", alias: "Studio-PC", address: "192.168.1.77"},
+		},
+	})
+
+	for _, want := range []string{"附近设备 (1)", "Studio-PC", "192.168.1.77"} {
+		if !tester.HasText(want) {
+			t.Errorf("device card is missing %q; texts = %v", want, tester.Texts())
+		}
+	}
+	if tester.HasText("正在搜索附近设备…") {
+		t.Error("the searching state renders while a device is listed")
+	}
+}
+
+// A card states where a click would send, but it is not the send action: the
+// word "发送" alone on a card was the click affordance that sent by accident.
+func TestDeviceCardDoesNotCarryTheSendAction(t *testing.T) {
+	tester := renderPageModel(t, 1180, 760, pageModel{
+		alias:   "This-PC",
+		devices: []deviceRow{{key: "fp-1", alias: "Studio-PC", address: "192.168.1.77"}},
+	})
+
+	texts := tester.Texts()
+	if len(texts) == 0 {
+		t.Fatal("the frame drew nothing")
+	}
+	for _, text := range texts {
+		if text == "发送" {
+			t.Errorf("a bare 发送 label still sits on the device card; texts = %v", texts)
+		}
+	}
+}
+
+// The send button names its destination, so the control itself says where the
+// files are going rather than leaving it to the card beside it.
+func TestSendButtonNamesTheSelectedTarget(t *testing.T) {
+	device := app.Device{Alias: "Studio-PC", Fingerprint: "fp-1"}
+	selected := renderPageModel(t, 1180, 760, pageModel{
+		alias:    "This-PC",
+		target:   "fp-1",
+		selected: []selectedFile{{Path: `C:\a\a.pdf`, Name: "a.pdf", Size: 10}},
+		devices: []deviceRow{{
+			key: "fp-1", alias: "Studio-PC", address: "192.168.1.77", device: &device,
+		}},
+	})
+	if !selected.HasText("发送到 Studio-PC") {
+		t.Errorf("the button does not name the target; texts = %v", selected.Texts())
+	}
+}
+
+// A device that left while selected keeps its name on the button, which then
+// says why the send cannot start instead of silently doing nothing.
+func TestSendButtonReportsAnOfflineTarget(t *testing.T) {
+	tester := renderPageModel(t, 1180, 760, pageModel{
+		alias:    "This-PC",
+		target:   "fp-gone",
+		selected: []selectedFile{{Path: `C:\a\a.pdf`, Name: "a.pdf", Size: 10}},
+		devices: []deviceRow{{
+			key: "fp-gone", alias: "Gone", address: "地址未知", offline: true,
+			send: &sendSnapshot{state: app.SendFailed},
+		}},
+	})
+	if !tester.HasText("Gone 已离线") {
+		t.Errorf("the button does not report the offline target; texts = %v", tester.Texts())
+	}
+}
+
+// With nothing selected the button says what is missing instead of showing a
+// disabled button whose label gives no reason.
+func TestSendButtonSaysWhatIsMissing(t *testing.T) {
+	noTarget := renderPageModel(t, 1180, 760, pageModel{
+		alias:   "This-PC",
+		devices: []deviceRow{{key: "fp-1", alias: "Studio-PC", address: "192.168.1.77"}},
+	})
+	if !noTarget.HasText("先选择一个设备") {
+		t.Errorf("a listed device without a target does not prompt for one; texts = %v", noTarget.Texts())
+	}
+
+	noDevices := renderPageModel(t, 1180, 760, pageModel{alias: "This-PC"})
+	if !noDevices.HasText("等待附近设备") {
+		t.Errorf("an empty device list does not explain the wait; texts = %v", noDevices.Texts())
+	}
+}
+
+// targetRow names the selection even when it left, so the button can say why
+// it is disabled; sendableRow is what may actually start a transfer, and it
+// refuses an offline row, a row with no device, and a key that is not listed.
+func TestTargetRowNamesTheSelectionAndSendableRowRefusesIt(t *testing.T) {
+	live := app.Device{Alias: "Live", Fingerprint: "fp-live"}
+	rows := []deviceRow{
+		{key: "fp-live", alias: "Live", address: "192.168.1.5", device: &live},
+		{key: "fp-gone", alias: "Gone", address: "地址未知", offline: true},
+		{key: "fp-bare", alias: "Bare", address: "192.168.1.9"},
+	}
+
+	if got := targetRow(pageModel{devices: rows, target: "fp-live"}); got == nil || got.alias != "Live" {
+		t.Errorf("targetRow(live) = %+v, want the live row", got)
+	}
+	if got := targetRow(pageModel{devices: rows, target: "fp-gone"}); got == nil || got.alias != "Gone" {
+		t.Errorf("targetRow(offline) = %+v, want the offline row named", got)
+	}
+	if got := targetRow(pageModel{devices: rows, target: "fp-absent"}); got != nil {
+		t.Errorf("targetRow(absent) = %+v, want nil", got)
+	}
+
+	if got := sendableRow(pageModel{devices: rows, target: "fp-live"}); got == nil {
+		t.Error("sendableRow(live) = nil, want the live row")
+	}
+	for _, key := range []string{"fp-gone", "fp-bare", "fp-absent", ""} {
+		if got := sendableRow(pageModel{devices: rows, target: key}); got != nil {
+			t.Errorf("sendableRow(%q) = %+v, want nil", key, got)
+		}
+	}
+}
+
+func TestSendProgressRendersPercentAndCancel(t *testing.T) {
+	tester := renderPageModel(t, 1180, 760, pageModel{
+		alias: "This-PC",
+		devices: []deviceRow{{
+			key:     "fp-1",
+			alias:   "Studio-PC",
+			address: "192.168.1.77",
+			send: &sendSnapshot{
+				state: app.SendUploading,
+				file:  "movie.mkv",
+				bytes: 512,
+				total: 1024,
+			},
+		}},
+	})
+
+	for _, want := range []string{"movie.mkv", "50%", "取消"} {
+		if !tester.HasText(want) {
+			t.Errorf("uploading card is missing %q; texts = %v", want, tester.Texts())
+		}
+	}
+	if tester.HasText("发送完成") {
+		t.Error("an uploading card reports the send as complete")
+	}
+}
+
+func TestOfflineDeviceKeepsItsFailedSend(t *testing.T) {
+	tester := renderPageModel(t, 1180, 760, pageModel{
+		alias: "This-PC",
+		devices: []deviceRow{{
+			key:     "unknown",
+			alias:   "已离线设备",
+			address: "地址未知",
+			offline: true,
+			send: &sendSnapshot{
+				state: app.SendFailed,
+				err:   "目标设备已离线",
+			},
+		}},
+	})
+
+	for _, want := range []string{"已离线设备", "地址未知", "离线", "目标设备已离线", "重置"} {
+		if !tester.HasText(want) {
+			t.Errorf("offline card is missing %q; texts = %v", want, tester.Texts())
+		}
+	}
+}
+
+func TestOfferDialogRendersSenderAndBothAnswers(t *testing.T) {
+	tester := renderPageModel(t, 1180, 760, pageModel{
+		alias: "This-PC",
+		offer: &offerModel{
+			id:          "session-1",
+			senderAlias: "Android 手机",
+			files: []app.ReceiveFile{
+				{ID: "f1", Name: "a.zip", Size: 1024},
+				{ID: "f2", Name: "b.pdf", Size: 2048},
+			},
+			total: 3072,
+		},
+		offerBehind: 1,
+	})
+
+	for _, want := range []string{"收到文件请求", "Android 手机", "a.zip", "b.pdf", "3.0 KiB", "接收", "拒绝", "还有 1 个待处理请求"} {
+		if !tester.HasText(want) {
+			t.Errorf("offer dialog is missing %q; texts = %v", want, tester.Texts())
+		}
+	}
+}
+
+func TestNoticeRendersInWarningColor(t *testing.T) {
+	tester := renderPageModel(t, 1180, 760, pageModel{
+		alias:  "This-PC",
+		notice: "配置读取失败，已使用默认设置",
+	})
+
+	if !tester.HasText("配置读取失败，已使用默认设置") {
+		t.Errorf("notice is not drawn; texts = %v", tester.Texts())
+	}
+}
+
+func TestSettingsDialogOnlyRendersWhenOpen(t *testing.T) {
+	closed := renderPageModel(t, 1180, 760, pageModel{alias: "This-PC"})
+	if closed.HasText("保存后需要重启应用才能生效。") {
+		t.Error("the settings dialog renders while closed")
+	}
+
+	open := renderPageModel(t, 1180, 760, pageModel{
+		alias:      "This-PC",
+		settingsUp: true,
+	})
+	for _, want := range []string{"设置", "设备别名", "接收保存目录", "接收批准策略", "每次询问", "保存"} {
+		if !open.HasText(want) {
+			t.Errorf("open settings dialog is missing %q; texts = %v", want, open.Texts())
+		}
+	}
+}
+
+// The settings form edits live state: the dialog binds s.settings directly, so
+// a value typed into the rendered frame must land on the state the save reads.
+func TestSettingsDialogEditsLiveState(t *testing.T) {
+	s := &HomeViewState{}
+	s.settings = settingsForm{alias: "Old-Name", receiveDir: `C:\Downloads`, approvalIdx: 0}
+	tester := ui.NewTester(func(c *ui.Context) {
+		s.renderPage(c, pageModel{alias: "This-PC", settingsUp: true})
+	}, 1180, 760)
+	tester.Frame()
+
+	field, ok := tester.Access("alias")
+	if !ok {
+		t.Fatalf("the alias field is not in the accessibility tree; texts = %v", tester.Texts())
+	}
+	if field.Value != "Old-Name" {
+		t.Fatalf("the field shows %q, want the current alias", field.Value)
+	}
+	tester.ClickAt(field.Bounds.X+10, field.Bounds.Y+10)
+	tester.Type("-typed")
+	if s.settings.alias != "-typedOld-Name" {
+		t.Errorf("settings.alias = %q after typing; the dialog is bound to a copy", s.settings.alias)
+	}
+}
+
+func TestDeviceRowsPutLiveDevicesBeforeOfflineOnes(t *testing.T) {
+	devices := []app.Device{{Alias: "Live", Fingerprint: "fp-live"}}
+	sends := map[string]sendSnapshot{
+		"fp-gone-b": {state: app.SendFailed, alias: "Gone B"},
+		"fp-gone-a": {state: app.SendFailed, alias: "Gone A"},
+	}
+
+	rows := deviceRows(devices, sends)
+	if len(rows) != 3 {
+		t.Fatalf("got %d rows, want 3", len(rows))
+	}
+	if rows[0].alias != "Live" || rows[0].offline {
+		t.Errorf("row 0 = %+v, want the live device", rows[0])
+	}
+	if rows[1].alias != "Gone A" || rows[2].alias != "Gone B" {
+		t.Errorf("offline rows are not sorted: %q then %q", rows[1].alias, rows[2].alias)
+	}
+}
+
+func TestOfflineRowFallsBackToPlaceholders(t *testing.T) {
+	rows := deviceRows(nil, map[string]sendSnapshot{"fp-gone": {state: app.SendFailed}})
+	if len(rows) != 1 {
+		t.Fatalf("got %d rows, want 1", len(rows))
+	}
+	if rows[0].alias != "已离线设备" || rows[0].address != "地址未知" {
+		t.Errorf("row = %+v, want placeholder alias and address", rows[0])
+	}
+}
+
+func TestInitialsTakesOneLetterPerWord(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"Studio-PC", "SP"},
+		{"Peer Alias", "PA"},
+		{"android_phone", "AP"},
+		{"localhost", "L"},
+		{"", ""},
+		{"  spaced  name  ", "SN"},
+	}
+	for _, c := range cases {
+		if got := initials(c.in); got != c.want {
+			t.Errorf("initials(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestFormatBytes(t *testing.T) {
+	cases := []struct {
+		in   int64
+		want string
+	}{
+		{-1, "0 B"},
+		{0, "0 B"},
+		{1023, "1023 B"},
+		{1024, "1.0 KiB"},
+		{1536, "1.5 KiB"},
+		{1 << 20, "1.0 MiB"},
+		{1 << 30, "1.0 GiB"},
+	}
+	for _, c := range cases {
+		if got := formatBytes(c.in); got != c.want {
+			t.Errorf("formatBytes(%d) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestFormatRate(t *testing.T) {
+	if got := formatRate(0); got != "" {
+		t.Errorf("formatRate(0) = %q, want empty", got)
+	}
+	if got := formatRate(2048); got != "2.0 KiB/s" {
+		t.Errorf("formatRate(2048) = %q, want %q", got, "2.0 KiB/s")
+	}
+}

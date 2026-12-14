@@ -4,250 +4,217 @@ package main
 
 import (
 	"fmt"
-	"sort"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 	"localsend-go/internal/app"
 )
 
-const (
-	panelRadius = 18
-	cardRadius  = 12
-)
-
-func desktopTheme() *ui.Theme {
-	t := ui.DarkTheme()
-	t.Background = ui.Hex("#08121b")
-	t.Surface = ui.Hex("#0f1d29")
-	t.SurfaceHover = ui.Hex("#142737")
-	t.SurfacePressed = ui.Hex("#183044")
-	t.Border = ui.Hex("#29475a")
-	t.Text = ui.Hex("#e2f4ff")
-	t.TextMuted = ui.Hex("#83a2b4")
-	t.Accent = ui.Hex("#76dcff")
-	t.AccentHover = ui.Hex("#9ae8ff")
-	t.AccentPressed = ui.Hex("#4fc8ee")
-	t.AccentText = ui.Hex("#06131b")
-	t.Danger = ui.Hex("#ff8296")
-	t.Warning = ui.Hex("#ffd18a")
-	t.Success = ui.Hex("#77e6ae")
-	t.Selection = t.Accent.Alpha(0.28)
-	t.Focus = t.Accent
-	t.Scrollbar = ui.Hex("#345a70")
-	t.Radius = 10
-	t.Spacing = 4
-	t.FontSize = 13
-	return t
-}
-
+// view is the frame callback MyGo calls: collect the model, then draw it.
 func (s *HomeViewState) view(c *ui.Context) {
-	c.SetTheme(desktopTheme())
-	t := c.Theme()
-	devices := s.app.Devices()
-	sessions := s.app.Sessions()
-	s.reconcileDevices(devices)
-	pending := pendingOffers(sessions)
-	s.observeOffers(pending)
-	selected := s.snapshotSelected()
-	sends := s.snapshotSends()
-	notice := s.takeNotice()
-
-	ui.Column(c).Fill().Background(t.Background).Padding(22).Gap(14).Children(func() {
-		s.topBar(c, t)
-		if notice != "" {
-			ui.Text(c, notice).FontSize(12).TextColor(t.Warning).Wrap()
-		}
-		ui.Row(c).Grow(1).Gap(18).AlignItems(ui.Stretch).Children(func() {
-			s.workbench(c, t, selected)
-			s.deviceColumn(c, t, devices, sends)
-		})
-	})
-
-	if len(pending) > 0 {
-		offer := pending[0]
-		s.offerDialog(c, t, &offer, len(pending))
-	}
-	if s.settingsOpen {
-		s.settingsDialog(c, t)
-	}
+	s.renderPage(c, s.pageModel())
 }
 
-func (s *HomeViewState) topBar(c *ui.Context, t *ui.Theme) {
-	ui.Row(c).FillWidth().Height(48).AlignItems(ui.Center).Children(func() {
+func (s *HomeViewState) renderTopBar(c *ui.Context, m pageModel) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().Height(topBarH).AlignItems(ui.Center).Children(func() {
 		ui.Spacer(c).Grow(1)
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(8, 13).Radius(999).
-			Background(t.Surface).Border(1, t.Border).Children(func() {
-			ui.Box(c).Width(8).Height(8).Radius(4).Background(t.Success).Label("在线")
-			ui.Text(c, s.currentAlias()).FontSize(13).Bold()
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(8, 13).Radius(radiusPill).
+			Background(t.Surface).Border(hairline, t.Border).Children(func() {
+			ui.Box(c).Width(pillDot).Height(pillDot).Radius(radiusPill).
+				Background(t.Success).Label("在线")
+			ui.Text(c, m.alias).FontSize(typeBody).Bold()
 		})
-		if ui.Button(c, "⚙").Width(36).Height(36).Padding(0).Label("设置").Clicked() {
+		if bareButton(c, "⚙", iconButton).Label("设置").Clicked() {
 			s.openSettings()
 		}
 	})
 }
 
-func (s *HomeViewState) workbench(c *ui.Context, t *ui.Theme, selected []selectedFile) {
-	ui.Column(c).Grow(64).Basis(0).Padding(20).Gap(14).Radius(panelRadius).
-		Background(t.Surface).Border(1, t.Border).Children(func() {
+func (s *HomeViewState) renderWorkbench(c *ui.Context, m pageModel) {
+	panel(c).Grow(workbenchGrow).Basis(0).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "发送文件").FontSize(15).Bold()
+			ui.Text(c, "发送文件").FontSize(typeTitle).Bold()
 			ui.Spacer(c).Grow(1)
-			if len(selected) > 0 {
-				ui.Textf(c, "%d 个文件", len(selected)).FontSize(12).TextColor(t.TextMuted)
+			if len(m.selected) > 0 {
+				metaTextf(c, "%d 个文件", len(m.selected))
 			}
 		})
-		if len(selected) == 0 {
-			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
-				ui.Text(c, "准备发送").FontSize(22).Bold()
-				ui.Text(c, "选择一个或多个文件，然后从右侧选择设备。").FontSize(12).TextColor(t.TextMuted)
-				if ui.Button(c, "选择文件").Width(220).Height(54).FontSize(16).Bold().
-					Radius(12).Background(t.Accent).TextColor(t.AccentText).Clicked() {
-					go s.pickFiles(false)
-				}
-			})
+		if len(m.selected) == 0 {
+			renderWorkbenchEmpty(c, s.pickFiles)
 			return
 		}
-
-		ui.Scroll(c).Grow(1).Gap(7).Children(func() {
-			for _, file := range selected {
-				file := file
-				ui.Row(c).FillWidth().Padding(10, 12).Gap(10).AlignItems(ui.Center).
-					Radius(cardRadius).Background(t.SurfaceHover).Border(1, t.Border).Children(func() {
-					nameColor := t.Text
-					name := file.Name
-					if file.Err != "" {
-						nameColor = t.Danger
-						name += " · 文件不可用"
-					}
-					ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, name).FontSize(13).Bold().Grow(1).Wrap().TextColor(nameColor)
-						ui.Text(c, formatBytes(file.Size)).FontSize(11).TextColor(t.TextMuted)
-					})
-					if ui.Button(c, "×").Width(28).Height(28).Padding(0).FontSize(15).
-						Background(t.Surface).Border(1, t.Border).Label("移除文件").Clicked() {
-						s.removeFile(file.Path)
-					}
-				})
-			}
-		})
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			if ui.Button(c, "+ 添加文件").Padding(8, 12).Radius(8).Background(t.Accent).
-				TextColor(t.AccentText).Bold().Clicked() {
-				go s.pickFiles(true)
-			}
-			ui.Spacer(c).Grow(1)
-			if ui.Button(c, "清空").Padding(8, 12).Radius(8).Background(t.SurfaceHover).
-				TextColor(t.TextMuted).Border(1, t.Border).Clicked() {
-				s.clearFiles()
-			}
-		})
+		renderSelectedFiles(c, m.selected, s.removeFile)
+		renderWorkbenchActions(c, s.pickFiles, s.clearFiles)
 	})
 }
 
-func (s *HomeViewState) deviceColumn(c *ui.Context, t *ui.Theme, devices []app.Device, sends map[string]sendSnapshot) {
-	present := make(map[string]struct{}, len(devices))
-	for _, device := range devices {
-		if key := deviceSendKey(device); key != "" {
-			present[key] = struct{}{}
+func renderWorkbenchEmpty(c *ui.Context, pick func(bool)) {
+	t := c.Theme()
+	ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
+		ui.Text(c, "准备发送").FontSize(typeTitle).Bold()
+		meta(c, "选择一个或多个文件，然后从右侧选择设备。")
+		if ui.Button(c, "选择文件").Width(pickButtonW).Height(pickButtonH).FontSize(typeTitle).Bold().
+			Radius(radiusCard).Background(t.Accent).TextColor(t.AccentText).Clicked() {
+			pick(false)
 		}
-	}
-	offlineKeys := make([]string, 0)
-	for key := range sends {
-		if _, ok := present[key]; !ok {
-			offlineKeys = append(offlineKeys, key)
-		}
-	}
-	sort.Strings(offlineKeys)
+	})
+}
 
-	ui.Column(c).Grow(36).Basis(0).Padding(18).Gap(12).Radius(panelRadius).
-		Background(t.Surface).Border(1, t.Border).Children(func() {
+func renderSelectedFiles(c *ui.Context, files []selectedFile, remove func(string)) {
+	t := c.Theme()
+	ui.Scroll(c).Grow(1).Gap(7).Children(func() {
+		for _, file := range files {
+			file := file
+			ui.Row(c).FillWidth().Padding(rowPadV, rowPadH).Gap(10).AlignItems(ui.Center).
+				Radius(radiusCard).Background(t.SurfaceHover).Border(hairline, t.Border).Children(func() {
+				nameColor := t.Text
+				name := file.Name
+				if file.Err != "" {
+					nameColor = t.Danger
+					name += "，文件不可用"
+				}
+				ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, name).FontSize(typeBody).Grow(1).Wrap().TextColor(nameColor)
+					ui.Text(c, formatBytes(file.Size)).FontSize(typeMeta).TextColor(t.TextMuted)
+				})
+				if bareButton(c, "×", removeButton).FontSize(typeTitle).Label("移除文件").Clicked() {
+					remove(file.Path)
+				}
+			})
+		}
+	})
+}
+
+func renderWorkbenchActions(c *ui.Context, pick func(bool), clear func()) {
+	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+		if quietButton(c, "添加文件").Clicked() {
+			pick(true)
+		}
+		ui.Spacer(c).Grow(1)
+		if quietButton(c, "清空").Clicked() {
+			clear()
+		}
+	})
+}
+
+func (s *HomeViewState) renderDevices(c *ui.Context, m pageModel) {
+	panel(c).Grow(devicesGrow).Basis(0).Gap(panelHeaderGap).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Textf(c, "附近设备 (%d)", len(devices)).FontSize(15).Bold()
+			ui.Textf(c, "附近设备 (%d)", len(m.devices)).FontSize(typeTitle).Bold()
 			ui.Spacer(c).Grow(1)
-			ui.Text(c, "局域网").FontSize(11).TextColor(t.TextMuted)
+			meta(c, "局域网")
 		})
-		if len(devices) == 0 && len(offlineKeys) == 0 {
+		if len(m.devices) == 0 {
 			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
 				ui.Spinner(c)
-				ui.Text(c, "正在搜索附近设备…").FontSize(12).TextColor(t.TextMuted)
+				meta(c, "正在搜索附近设备…")
 			})
-			return
-		}
-		ui.Scroll(c).Grow(1).Gap(9).Children(func() {
-			for _, device := range devices {
-				device := device
-				key := deviceSendKey(device)
-				send, hasSend := sends[key]
-				if hasSend {
-					sendCopy := send
-					s.deviceCard(c, t, device, &sendCopy)
-				} else {
-					s.deviceCard(c, t, device, nil)
+		} else {
+			ui.Scroll(c).Grow(1).Gap(listGap).Children(func() {
+				for _, row := range m.devices {
+					row := row
+					s.renderDeviceCard(c, row, row.key != "" && row.key == m.target)
 				}
-			}
-			for _, key := range offlineKeys {
-				send := sends[key]
-				s.offlineCard(c, t, key, send)
-			}
-		})
+			})
+		}
+		s.renderSendButton(c, m)
 	})
 }
 
-func (s *HomeViewState) deviceCard(c *ui.Context, t *ui.Theme, device app.Device, send *sendSnapshot) {
-	key := deviceSendKey(device)
-	var onClick func()
-	if send == nil {
-		onClick = func() { go s.startSend(device) }
+// renderSendButton draws the page's one filled control. Its label names the
+// destination, so the button itself says where the files are going, and it is
+// disabled until both a device and a file are ready.
+func (s *HomeViewState) renderSendButton(c *ui.Context, m pageModel) {
+	target := targetRow(m)
+	sendable := sendableRow(m)
+	ready := sendable != nil && len(m.selected) > 0
+
+	var label string
+	switch {
+	case sendable != nil:
+		label = "发送到 " + sendable.alias
+	case target != nil:
+		label = target.alias + " 已离线"
+	case len(m.devices) > 0:
+		label = "先选择一个设备"
+	default:
+		label = "等待附近设备"
 	}
-	s.renderDeviceCard(c, t, device.Alias, deviceIP(device), key, false, send, onClick)
+
+	if ui.PrimaryButton(c, label).FillWidth().Height(sendButtonH).
+		Radius(radiusControl).Disabled(!ready).Clicked() && ready {
+		s.sendTo(*sendable.device)
+	}
 }
 
-func (s *HomeViewState) offlineCard(c *ui.Context, t *ui.Theme, key string, send sendSnapshot) {
-	alias := send.alias
-	if alias == "" {
-		alias = "已离线设备"
+// targetRow returns the listed row matching the target, nil when the target is
+// unset or no longer listed. A row that went offline still matches: it names
+// itself on the button and keeps the button disabled, so the label says why.
+func targetRow(m pageModel) *deviceRow {
+	for i := range m.devices {
+		row := &m.devices[i]
+		if row.key != "" && row.key == m.target {
+			return row
+		}
 	}
-	address := send.address
-	if address == "" {
-		address = "地址未知"
-	}
-	s.renderDeviceCard(c, t, alias, address, key, true, &send, nil)
+	return nil
 }
 
-func (s *HomeViewState) renderDeviceCard(c *ui.Context, t *ui.Theme, alias, address, key string, offline bool, send *sendSnapshot, onClick func()) {
-	card := ui.Column(c).FillWidth().Padding(13).Gap(8).Radius(cardRadius).
-		Background(t.SurfaceHover).Border(1, t.Border)
-	if onClick != nil {
-		card = card.Cursor(ui.CursorPointer).OnClick(onClick)
+// sendableRow returns the target row when it can take a send: listed, online,
+// and backed by a device the app can resolve.
+func sendableRow(m pageModel) *deviceRow {
+	row := targetRow(m)
+	if row == nil || row.offline || row.device == nil {
+		return nil
 	}
-	card.Children(func() {
+	return row
+}
+
+// renderDeviceCard draws one device. A click selects it, which is the only
+// thing a card does: the transfer starts from the send button below the file
+// list, so a click here can never put a file on the wrong machine.
+func (s *HomeViewState) renderDeviceCard(c *ui.Context, row deviceRow, selected bool) {
+	t := c.Theme()
+	cardEl := card(c)
+	if selected {
+		cardEl = cardEl.BorderColor(t.Accent)
+	}
+	if row.device != nil {
+		key := row.key
+		cardEl = cardEl.Cursor(ui.CursorPointer).OnClick(func() { s.selectTarget(key) })
+	}
+	cardEl.Children(func() {
 		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Avatar(c, alias, nil)
-			ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, alias).FontSize(13).Bold()
-				ui.Text(c, address).FontSize(11).TextColor(t.TextMuted)
+			// The mark is drawn from the theme rather than ui.Avatar: Avatar
+			// hashes the name into a random hue, which fights the one accent.
+			ui.Box(c).Width(avatarSize).Height(avatarSize).Radius(radiusPill).
+				Background(t.SurfacePressed).Center().Label(row.alias).Children(func() {
+				ui.Text(c, initials(row.alias)).FontSize(typeMeta).Bold().TextColor(t.TextMuted)
 			})
-			switch {
-			case send == nil:
-				ui.Text(c, "发送").FontSize(12).TextColor(t.Accent).Bold()
-			case offline:
-				ui.Text(c, "离线").FontSize(11).TextColor(t.Danger).Bold()
+			ui.Column(c).Grow(1).Gap(2).Children(func() {
+				ui.Text(c, row.alias).FontSize(typeBody).Bold()
+				meta(c, row.address)
+			})
+			if row.offline {
+				ui.Text(c, "离线").FontSize(typeMeta).TextColor(t.Danger)
 			}
 		})
-		if send != nil {
-			s.renderSendState(c, t, key, *send)
+		if row.send != nil {
+			s.renderSendState(c, row.key, *row.send)
 		}
 	})
 }
 
-func (s *HomeViewState) renderSendState(c *ui.Context, t *ui.Theme, key string, send sendSnapshot) {
+func (s *HomeViewState) renderSendState(c *ui.Context, key string, send sendSnapshot) {
+	t := c.Theme()
 	switch send.state {
 	case app.SendPreparing, app.SendUploading:
 		file := send.file
 		if file == "" {
 			file = "准备传输…"
 		}
-		ui.Text(c, file).FontSize(12).TextColor(t.Text).Wrap()
+		ui.Text(c, file).FontSize(typeMeta).TextColor(t.Text).Wrap()
 		progress := 0.0
 		if send.total > 0 {
 			progress = float64(send.bytes) / float64(send.total)
@@ -257,109 +224,94 @@ func (s *HomeViewState) renderSendState(c *ui.Context, t *ui.Theme, key string, 
 		}
 		ui.Progress(c, progress)
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Textf(c, "%.0f%%", progress*100).FontSize(11).TextColor(t.TextMuted)
+			metaTextf(c, "%.0f%%", progress*100)
 			ui.Spacer(c).Grow(1)
 			if send.rate > 0 {
-				ui.Text(c, formatRate(send.rate)).FontSize(11).TextColor(t.TextMuted)
+				meta(c, formatRate(send.rate))
 			}
 		})
 		if send.cancelling {
-			ui.Text(c, "正在取消…").FontSize(11).TextColor(t.Warning)
-		} else {
-			if ui.Button(c, "取消").Padding(6, 10).Radius(7).Background(t.Surface).
-				Border(1, t.Border).TextColor(t.TextMuted).Clicked() {
-				go s.cancelSend(key)
-			}
+			ui.Text(c, "正在取消…").FontSize(typeMeta).TextColor(t.Warning)
+		} else if quietButton(c, "取消").Clicked() {
+			s.cancelSend(key)
 		}
 	case app.SendCompleted:
-		ui.Text(c, "发送完成").FontSize(12).TextColor(t.Success).Bold()
-		if ui.Button(c, "重置").Padding(6, 10).Radius(7).Background(t.Surface).
-			Border(1, t.Border).TextColor(t.TextMuted).Clicked() {
-			s.resetSend(key)
-		}
+		sendResult(c, "发送完成", t.Success, true, s.resetSend, key)
 	case app.SendCancelled:
-		ui.Text(c, "发送已取消").FontSize(12).TextColor(t.Warning).Wrap()
-		if ui.Button(c, "重置").Padding(6, 10).Radius(7).Background(t.Surface).
-			Border(1, t.Border).TextColor(t.TextMuted).Clicked() {
-			s.resetSend(key)
-		}
+		sendResult(c, "发送已取消", t.Warning, false, s.resetSend, key)
 	case app.SendFailed:
 		errorText := send.err
 		if errorText == "" {
 			errorText = "发送失败"
 		}
-		ui.Text(c, errorText).FontSize(11).TextColor(t.Danger).Wrap()
-		if ui.Button(c, "重置").Padding(6, 10).Radius(7).Background(t.Surface).
-			Border(1, t.Border).TextColor(t.TextMuted).Clicked() {
-			s.resetSend(key)
-		}
+		sendResult(c, errorText, t.Danger, false, s.resetSend, key)
 	}
 }
 
-func (s *HomeViewState) offerDialog(c *ui.Context, t *ui.Theme, offer *app.ReceiveSession, pendingCount int) {
-	open := true
-	var total uint64
-	for _, file := range offer.Files {
-		total += file.Size
+// sendResult draws a terminal send state: the outcome, then the only action
+// left on it.
+func sendResult(c *ui.Context, message string, color ui.Color, bold bool, reset func(string), key string) {
+	text := ui.Text(c, message).FontSize(typeMeta).TextColor(color).Wrap()
+	if bold {
+		text.Bold()
 	}
-	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(2, 7, 12, 0.74))
-		panel.Width(500).MaxWidthPercent(92).Padding(24).Gap(14).Radius(20).
-			Background(t.Surface).Border(1, t.Border)
+	if quietButton(c, "重置").Clicked() {
+		reset(key)
+	}
+}
+
+func (s *HomeViewState) renderOffer(c *ui.Context, m pageModel) {
+	offer := m.offer
+	dialog(c, dialogWidth, func() {
 		ui.Column(c).Gap(12).Children(func() {
-			ui.Text(c, "收到文件请求").FontSize(21).Bold()
-			ui.Textf(c, "来自 %s · %d 个文件 · %s", offer.SenderAlias, len(offer.Files), formatBytes(int64(total))).
-				FontSize(12).TextColor(t.TextMuted).Wrap()
-			ui.Scroll(c).MaxHeight(170).Gap(4).Children(func() {
-				for _, file := range offer.Files {
+			ui.Text(c, "收到文件请求").FontSize(typeTitle).Bold()
+			metaTextf(c, "来自 %s，%d 个文件，%s", offer.senderAlias, len(offer.files), formatBytes(int64(offer.total))).Wrap()
+			ui.Scroll(c).MaxHeight(offerListMaxH).Gap(4).Children(func() {
+				for _, file := range offer.files {
 					ui.Row(c).FillWidth().Children(func() {
-						ui.Text(c, file.Name).FontSize(12).Grow(1).Wrap()
-						ui.Text(c, formatBytes(int64(file.Size))).FontSize(11).TextColor(t.TextMuted)
+						ui.Text(c, file.Name).FontSize(typeMeta).Grow(1).Wrap()
+						meta(c, formatBytes(int64(file.Size)))
 					})
 				}
 			})
-			if pendingCount > 1 {
-				ui.Textf(c, "还有 %d 个待处理请求", pendingCount-1).FontSize(11).TextColor(t.TextMuted)
+			if m.offerBehind > 0 {
+				metaTextf(c, "还有 %d 个待处理请求", m.offerBehind)
 			}
 			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				if ui.Button(c, "拒绝").Padding(8, 14).Radius(8).Background(t.SurfaceHover).
-					Border(1, t.Border).TextColor(t.TextMuted).Clicked() {
-					go s.answerOffer(offer.ID, false)
+				if quietButton(c, "拒绝").Padding(8, 14).Clicked() {
+					s.answerOffer(offer.id, false)
 				}
-				if ui.PrimaryButton(c, "接收").Padding(8, 16).Radius(8).Clicked() {
-					go s.answerOffer(offer.ID, true)
+				if ui.PrimaryButton(c, "接收").Padding(8, 16).Radius(radiusControl).Clicked() {
+					s.answerOffer(offer.id, true)
 				}
 			})
 		})
 	})
 }
 
-func (s *HomeViewState) settingsDialog(c *ui.Context, t *ui.Theme) {
-	ui.DialogBase(c, &s.settingsOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(2, 7, 12, 0.74))
-		panel.Width(560).MaxWidthPercent(92).Padding(24).Gap(14).Radius(20).
-			Background(t.Surface).Border(1, t.Border)
-		ui.Column(c).Gap(14).Children(func() {
-			ui.Text(c, "设置").FontSize(21).Bold()
-			ui.Text(c, "保存后需要重启应用才能生效。").FontSize(12).TextColor(t.TextMuted)
+func (s *HomeViewState) renderSettings(c *ui.Context, m pageModel) {
+	t := c.Theme()
+	dialog(c, settingsWidth, func() {
+		ui.Column(c).Gap(pageGap).Children(func() {
+			ui.Text(c, "设置").FontSize(typeTitle).Bold()
+			meta(c, "保存后需要重启应用才能生效。")
 			ui.Field(c, "设备别名", func() {
-				ui.TextInput(c, &s.settings.alias).FillWidth()
+				ui.TextInput(c, &s.settings.alias).Label("alias").FillWidth()
 			})
 			ui.Field(c, "接收保存目录", func() {
-				ui.TextInput(c, &s.settings.receiveDir).FillWidth()
+				ui.TextInput(c, &s.settings.receiveDir).Label("receiveDir").FillWidth()
 			})
 			ui.Field(c, "接收批准策略", func() {
 				ui.Segmented(c, &s.settings.approvalIdx, "每次询问", "自动接收", "拒绝")
 			})
 			if s.settings.err != "" {
-				ui.Text(c, s.settings.err).FontSize(11).TextColor(t.Danger).Wrap()
+				ui.Text(c, s.settings.err).FontSize(typeMeta).TextColor(t.Danger).Wrap()
 			}
 			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				if ui.Button(c, "取消").Padding(8, 14).Radius(8).Background(t.SurfaceHover).
-					Border(1, t.Border).TextColor(t.TextMuted).Clicked() {
+				if quietButton(c, "取消").Padding(8, 14).Clicked() {
 					s.settingsOpen = false
 				}
-				if ui.PrimaryButton(c, "保存").Padding(8, 16).Radius(8).Clicked() {
+				if ui.PrimaryButton(c, "保存").Padding(8, 16).Radius(radiusControl).Clicked() {
 					s.saveSettings()
 				}
 			})
@@ -367,14 +319,37 @@ func (s *HomeViewState) settingsDialog(c *ui.Context, t *ui.Theme) {
 	})
 }
 
-func pendingOffers(sessions []app.ReceiveSession) []app.ReceiveSession {
-	offers := make([]app.ReceiveSession, 0)
-	for _, session := range sessions {
-		if session.State == app.ReceiveOffered {
-			offers = append(offers, session)
+// dialog styles the shared dialog shell: dimmed backdrop, panel face, content.
+func dialog(c *ui.Context, width float32, content func()) {
+	t := c.Theme()
+	open := true
+	ui.DialogBase(c, &open, func(backdrop, panelEl ui.Element) {
+		backdrop.Background(ui.RGBA(2, 7, 12, 0.74))
+		panelEl.Width(width).MaxWidthPercent(percentLimit).Padding(panelPad+4).Gap(pageGap).
+			Radius(radiusPanel).Background(t.Surface).Border(hairline, t.Border)
+		content()
+	})
+}
+
+// initials returns up to two leading letters for a device mark, one per word.
+// A name of one word gets its first letter only.
+func initials(name string) string {
+	var out []rune
+	atWord := true
+	for _, r := range name {
+		if r == ' ' || r == '-' || r == '_' {
+			atWord = true
+			continue
+		}
+		if atWord {
+			out = append(out, unicode.ToUpper(r))
+			atWord = false
+			if len(out) == 2 {
+				break
+			}
 		}
 	}
-	return offers
+	return string(out)
 }
 
 func deviceIP(device app.Device) string {

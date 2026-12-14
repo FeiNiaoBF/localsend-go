@@ -24,9 +24,13 @@ type HomeViewState struct {
 	stopApp  context.CancelFunc
 	cfg      desktopConfig
 	selected []selectedFile
-	sends    map[string]*sendState
-	notice   string
-	offerID  string
+	// target is the device the next send goes to, by deviceSendKey. Clicking a
+	// card selects it; only the send button starts a transfer, so a misclick
+	// cannot put a file on someone else's machine.
+	target  string
+	sends   map[string]*sendState
+	notice  string
+	offerID string
 
 	settingsOpen bool
 	settings     settingsForm
@@ -273,6 +277,22 @@ func (s *HomeViewState) clearFiles() {
 	s.selected = nil
 	s.mu.Unlock()
 	s.winInvalidate()
+}
+
+// selectTarget makes key the device the send button will use. Selecting the
+// current target again keeps it; a running transfer on that device is not
+// touched, so switching targets only redirects the next send.
+func (s *HomeViewState) selectTarget(key string) {
+	s.mu.Lock()
+	s.target = key
+	s.mu.Unlock()
+	s.winInvalidate()
+}
+
+// sendTo starts a send to the given device. It is the only path from the UI
+// into startSend, which is why a card click cannot send by accident.
+func (s *HomeViewState) sendTo(device app.Device) {
+	s.startSend(device)
 }
 
 func (s *HomeViewState) startSend(device app.Device) {
@@ -630,6 +650,12 @@ func (s *HomeViewState) snapshotSelected() []selectedFile {
 	return append([]selectedFile(nil), s.selected...)
 }
 
+func (s *HomeViewState) snapshotTarget() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.target
+}
+
 func (s *HomeViewState) snapshotSends() map[string]sendSnapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -654,4 +680,10 @@ func (s *HomeViewState) takeNotice() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.notice
+}
+
+func (s *HomeViewState) snapshotSettingsOpen() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settingsOpen
 }

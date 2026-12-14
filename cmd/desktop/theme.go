@@ -37,6 +37,7 @@ const (
 	rowPadV        float32 = 10
 	rowPadH        float32 = 12
 	topBarH        float32 = 48
+	statusLineH    float32 = 22
 	pagePad        float32 = 22
 	workbenchGrow  float32 = 64
 	devicesGrow    float32 = 36
@@ -57,18 +58,30 @@ const (
 
 // desktopTheme returns the one theme the app uses. Every color in the UI comes
 // from here; a widget never picks its own.
-func desktopTheme() *ui.Theme {
+//
+// The page background is translucent rather than black: the window carries a
+// system material (Mica on Windows 11, the under-window vibrancy elsewhere), and
+// painting an opaque color over it would hide the only part of the design that
+// makes the app look native. The panels sit on that material as solid surfaces,
+// so text keeps a known backdrop.
+func desktopTheme(accent ui.Color, opaque bool) *ui.Theme {
 	t := ui.DarkTheme()
-	t.Background = ui.Hex("#08121b")
-	t.Surface = ui.Hex("#0f1d29")
-	t.SurfaceHover = ui.Hex("#142737")
+	page := ui.Transparent
+	if opaque {
+		// The desktop asked for opaque surfaces, so the material is not drawn
+		// and the page has to carry the background itself.
+		page = ui.Hex("#08121b")
+	}
+	t.Background = page
+	t.Surface = ui.Hex("#0f1d29").Alpha(0.86)
+	t.SurfaceHover = ui.Hex("#142737").Alpha(0.92)
 	t.SurfacePressed = ui.Hex("#183044")
 	t.Border = ui.Hex("#29475a")
 	t.Text = ui.Hex("#e2f4ff")
 	t.TextMuted = ui.Hex("#83a2b4")
-	t.Accent = ui.Hex("#76dcff")
-	t.AccentHover = ui.Hex("#9ae8ff")
-	t.AccentPressed = ui.Hex("#4fc8ee")
+	t.Accent = accent
+	t.AccentHover = accent.Mix(ui.RGB(255, 255, 255), 0.16)
+	t.AccentPressed = accent.Mix(ui.RGB(0, 0, 0), 0.12)
 	t.AccentText = ui.Hex("#06131b")
 	t.Inverse = ui.Hex("#0f1d29")
 	t.InverseText = ui.Hex("#e2f4ff")
@@ -82,6 +95,21 @@ func desktopTheme() *ui.Theme {
 	t.Spacing = 4
 	t.FontSize = typeBody
 	return t
+}
+
+// defaultAccent is the cyan the page carried before it followed the desktop.
+// It stays as the fallback for a desktop that reports no accent color.
+var defaultAccent = ui.Hex("#76dcff")
+
+// systemAccent reads the desktop's accent color, so a user who picks a color in
+// Windows settings sees the app follow it. A desktop without one, or one asking
+// for less transparency, gets the fallback and opaque panels instead.
+func systemAccent(c *ui.Context) (accent ui.Color, opaque bool) {
+	prefs := c.Preferences()
+	if prefs.Accent.A == 0 {
+		return defaultAccent, prefs.ReduceTransparency
+	}
+	return ui.RGB(prefs.Accent.R, prefs.Accent.G, prefs.Accent.B), prefs.ReduceTransparency
 }
 
 // panel starts a page-level surface: background, hairline, panel radius.

@@ -50,7 +50,14 @@ func main() {
 			// full-width send button; below this the two panels stop fitting.
 			MinWidth:  1020,
 			MinHeight: 640,
-			Content:   ui.View(state.view),
+			// The page paints no background of its own, so the window's material
+			// is what shows through it: Mica on Windows 11, the under-window
+			// vibrancy on macOS, and nothing on a desktop with no material, where
+			// the theme's background is opaque instead.
+			Transparent:     true,
+			Vibrancy:        mygo.VibrancyMica,
+			BackgroundColor: "light-dark(#eef1f6, #0a1119)",
+			Content:         ui.View(state.view),
 		})
 		win := state.win
 		state.mu.Unlock()

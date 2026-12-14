@@ -2,3 +2,5 @@
 .alma/
 bin/
 dist/
+# `go build -tags mygo ./cmd/desktop` without -o drops the binary here.
+/*.exe

@@ -23,6 +23,36 @@ func renderPageModel(t *testing.T, width, height int, m pageModel) *ui.Tester {
 	return tester
 }
 
+// The status line names the device and stops there. The port and the approval
+// policy are settings: nobody edits the port from the page, and the policy only
+// decides anything when an offer arrives. Printing them made the app look busier
+// without making anything easier to do, so they belong in the settings dialog.
+func TestStatusLineNamesOnlyTheDevice(t *testing.T) {
+	tester := renderPageModel(t, 1180, 760, pageModel{alias: "DESKTOP-LK0TT01"})
+
+	if !tester.HasText("DESKTOP-LK0TT01") {
+		t.Errorf("status line does not name the device; texts = %v", tester.Texts())
+	}
+	for _, unwanted := range []string{"端口", "每次询问", "自动接收", "拒绝接收"} {
+		if tester.HasText(unwanted) {
+			t.Errorf("the page still shows the setting %q; texts = %v", unwanted, tester.Texts())
+		}
+	}
+}
+
+// The corner used to hold a green dot labelled 在线, which was true whenever the
+// window was open and so told the user nothing. A dot that never changes is
+// worse than no dot: it reads as a control.
+func TestTopBarHasNoAlwaysOnPresenceDot(t *testing.T) {
+	tester := renderPageModel(t, 1180, 760, pageModel{alias: "This-PC"})
+
+	for _, text := range tester.Texts() {
+		if text == "在线" {
+			t.Errorf("the top bar still draws a presence dot; texts = %v", tester.Texts())
+		}
+	}
+}
+
 func TestEmptyDeviceListShowsSearchingState(t *testing.T) {
 	tester := renderPageModel(t, 1180, 760, pageModel{alias: "This-PC"})
 

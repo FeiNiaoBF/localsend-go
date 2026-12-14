@@ -133,7 +133,8 @@ func pendingOffers(sessions []app.ReceiveSession) []app.ReceiveSession {
 
 // renderPage draws one frame of the home page.
 func (s *HomeViewState) renderPage(c *ui.Context, m pageModel) {
-	c.SetTheme(desktopTheme())
+	accent, opaque := systemAccent(c)
+	c.SetTheme(desktopTheme(accent, opaque))
 	t := c.Theme()
 
 	ui.Column(c).Fill().Background(t.Background).Padding(pagePad).Gap(pageGap).Children(func() {
@@ -145,6 +146,7 @@ func (s *HomeViewState) renderPage(c *ui.Context, m pageModel) {
 			s.renderWorkbench(c, m)
 			s.renderDevices(c, m)
 		})
+		s.renderStatusLine(c, m)
 	})
 
 	if m.offer != nil {

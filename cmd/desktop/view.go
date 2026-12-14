@@ -16,19 +16,29 @@ func (s *HomeViewState) view(c *ui.Context) {
 	s.renderPage(c, s.pageModel())
 }
 
+// renderTopBar names the app and offers settings. Who this device is belongs in
+// the status line at the bottom: it is reference, not something to look at
+// first, and the corner it used to sit in showed a green dot that never changed.
 func (s *HomeViewState) renderTopBar(c *ui.Context, m pageModel) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().Height(topBarH).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().Height(topBarH).AlignItems(ui.Center).Gap(10).Children(func() {
+		ui.Text(c, "LocalSend Go").FontSize(typeTitle).Bold()
 		ui.Spacer(c).Grow(1)
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(8, 13).Radius(radiusPill).
-			Background(t.Surface).Border(hairline, t.Border).Children(func() {
-			ui.Box(c).Width(pillDot).Height(pillDot).Radius(radiusPill).
-				Background(t.Success).Label("在线")
-			ui.Text(c, m.alias).FontSize(typeBody).Bold()
-		})
 		if bareButton(c, "⚙", iconButton).Label("设置").Clicked() {
 			s.openSettings()
 		}
+	})
+}
+
+// renderStatusLine answers one question: which device the peer sees. The port
+// and the approval policy used to share this line, and neither changes anything
+// a reader can do here. Nobody edits the port, and the policy only matters when
+// an offer arrives, where the dialog now states it. A fact the reader cannot act
+// on is noise, and noise is what makes an app feel unfinished.
+func (s *HomeViewState) renderStatusLine(c *ui.Context, m pageModel) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().Height(statusLineH).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, m.alias).FontSize(typeMeta).TextColor(t.TextMuted).
+			SingleLine().Ellipsis("…")
 	})
 }
 

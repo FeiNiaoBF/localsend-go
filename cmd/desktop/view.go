@@ -13,7 +13,7 @@ import (
 
 // view is the frame callback MyGo calls: collect the model, then draw it.
 func (s *HomeViewState) view(c *ui.Context) {
-	s.renderPage(c, s.pageModel())
+	s.renderPage(c, s.pageModel(c.Now()))
 }
 
 // renderTopBar names the app and offers settings. Who this device is belongs in
@@ -113,12 +113,25 @@ func (s *HomeViewState) renderDevices(c *ui.Context, m pageModel) {
 	panel(c).Grow(devicesGrow).Basis(0).Gap(panelHeaderGap).Children(func() {
 		ui.Textf(c, "附近设备 (%d)", len(m.devices)).FontSize(typeTitle).Bold().
 			SingleLine().Ellipsis("…")
-		if len(m.devices) == 0 {
+		switch {
+		case len(m.devices) == 0 && !m.searchOver:
+			// Wake the page when the search window runs out; until then the
+			// spinner keeps repainting itself and no view rebuild is needed.
+			if m.searchLeft > 0 {
+				c.After(m.searchLeft)
+			}
 			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
 				ui.Spinner(c)
 				meta(c, "正在搜索附近设备…")
 			})
-		} else {
+		case len(m.devices) == 0:
+			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
+				meta(c, "附近没有发现设备")
+				if quietButton(c, "刷新").Clicked() {
+					s.refreshDevices()
+				}
+			})
+		default:
 			ui.Scroll(c).Grow(1).Gap(listGap).Children(func() {
 				for _, row := range m.devices {
 					row := row

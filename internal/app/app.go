@@ -319,6 +319,12 @@ func (a *App) Events() <-chan Event {
 	return a.discovery.Events()
 }
 
+// Announce sends one multicast announcement now, so peers that missed the
+// last heartbeat answer without waiting for the next one.
+func (a *App) Announce() error {
+	return a.discovery.Announce()
+}
+
 // Devices returns the current discovered devices.
 func (a *App) Devices() []Device {
 	return a.discovery.Devices()

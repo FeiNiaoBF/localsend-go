@@ -5,6 +5,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"localsend-go/internal/app"
@@ -60,6 +61,125 @@ func TestEmptyDeviceListShowsSearchingState(t *testing.T) {
 		if !tester.HasText(want) {
 			t.Errorf("empty frame is missing %q; texts = %v", want, tester.Texts())
 		}
+	}
+}
+
+// hasRole reports whether the last frame puts an element of role r in the
+// accessibility tree. The Spinner has no text of its own, so the progress
+// role is how a test sees it.
+func hasRole(tester *ui.Tester, role ui.Role) bool {
+	for _, a := range tester.AccessAll() {
+		if a.Role == role {
+			return true
+		}
+	}
+	return false
+}
+
+// The empty panel used to spin forever with nothing to press. Once the search
+// window runs out the spinner is gone, replaced by a still hint and a refresh
+// control; while the window is open the panel still says it is searching.
+func TestEmptyDeviceListStopsSpinningAfterTheSearchWindow(t *testing.T) {
+	searching := renderPageModel(t, 1180, 760, pageModel{alias: "This-PC", searchLeft: time.Second})
+	if !hasRole(searching, ui.RoleProgress) {
+		t.Errorf("the searching state draws no spinner; texts = %v", searching.Texts())
+	}
+
+	over := renderPageModel(t, 1180, 760, pageModel{alias: "This-PC", searchOver: true})
+	if hasRole(over, ui.RoleProgress) {
+		t.Errorf("the timed-out state still draws a spinner; texts = %v", over.Texts())
+	}
+	if over.HasText("正在搜索附近设备…") {
+		t.Errorf("the timed-out state still says it is searching; texts = %v", over.Texts())
+	}
+	for _, want := range []string{"附近设备 (0)", "附近没有发现设备", "刷新"} {
+		if !over.HasText(want) {
+			t.Errorf("the timed-out state is missing %q; texts = %v", want, over.Texts())
+		}
+	}
+}
+
+// The searching frame asks for one more frame when its window runs out, so
+// the panel leaves the spinner on its own without a device event: the page
+// is driven only by its clock, which the Tester advances.
+func TestEmptyPanelLeavesTheSpinnerWhenTheSearchWindowRunsOut(t *testing.T) {
+	isolateDesktopConfigEnv(t)
+	application, err := app.NewUI(app.UIConfig{Alias: "This-PC"})
+	if err != nil {
+		t.Fatalf("create app: %v", err)
+	}
+	t.Cleanup(func() { _ = application.Close() })
+
+	s := &HomeViewState{app: application}
+	start := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	tester := ui.NewTesterWith(s.view, 1180, 760, ui.TesterOptions{Now: start})
+
+	if !hasRole(tester, ui.RoleProgress) {
+		t.Fatalf("the empty panel does not spin at startup; texts = %v", tester.Texts())
+	}
+	tester.Advance(searchWindow - time.Second)
+	if !hasRole(tester, ui.RoleProgress) {
+		t.Errorf("the panel left the searching state before the window ran out; texts = %v", tester.Texts())
+	}
+	tester.Advance(time.Second)
+	if hasRole(tester, ui.RoleProgress) {
+		t.Errorf("the panel still spins after the window ran out; texts = %v", tester.Texts())
+	}
+	if !tester.HasText("附近没有发现设备") {
+		t.Errorf("the timed-out panel does not say nothing was found; texts = %v", tester.Texts())
+	}
+
+	// The refresh control reopens the window on the very next frame, and the
+	// window runs out again on its own.
+	if err := tester.Click("刷新"); err != nil {
+		t.Fatalf("click refresh: %v", err)
+	}
+	if !hasRole(tester, ui.RoleProgress) {
+		t.Fatalf("refresh does not go back to searching; texts = %v", tester.Texts())
+	}
+	tester.Advance(searchWindow)
+	if hasRole(tester, ui.RoleProgress) {
+		t.Errorf("the panel still spins after the refreshed window ran out; texts = %v", tester.Texts())
+	}
+	if !tester.HasText("刷新") {
+		t.Errorf("the timed-out panel has no refresh control; texts = %v", tester.Texts())
+	}
+}
+
+// The search window opens on an empty list, closes while a device is listed,
+// and opens again when the list empties; a refresh reopens it. A frame after
+// the window has run out stays on the still hint until the user asks again.
+func TestSearchWindowState(t *testing.T) {
+	s := &HomeViewState{}
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+
+	if got := s.searchLeft(0, now); got != searchWindow {
+		t.Errorf("first empty frame left = %v, want %v", got, searchWindow)
+	}
+	if got := s.searchLeft(1, now.Add(time.Second)); got != 0 {
+		t.Errorf("frame with a device left = %v, want 0", got)
+	}
+	if got := s.searchLeft(0, now.Add(2*time.Second)); got != searchWindow {
+		t.Errorf("empty frame after a device left = %v, want %v", got, searchWindow)
+	}
+	if got := s.searchLeft(0, now.Add(2*time.Second+searchWindow)); got != 0 {
+		t.Errorf("frame after the window ran out left = %v, want 0", got)
+	}
+	if got := s.searchLeft(0, now.Add(2*time.Second+searchWindow+time.Minute)); got != 0 {
+		t.Errorf("later frame reopened the window by itself: left = %v", got)
+	}
+
+	s.refreshDevices()
+	if got := s.searchLeft(0, now.Add(2*time.Second+searchWindow+2*time.Minute)); got != searchWindow {
+		t.Errorf("frame after refresh left = %v, want %v", got, searchWindow)
+	}
+}
+
+// The desktop must hand discovery a positive announce interval: with zero,
+// discovery announces only in its startup burst and never expires devices.
+func TestDesktopHandsDiscoveryAPositiveAnnounceInterval(t *testing.T) {
+	if got := desktopAppConfig(desktopConfig{Alias: "This-PC"}).AnnounceInterval; got <= 0 {
+		t.Fatalf("desktop announce interval = %v, want positive", got)
 	}
 }
 

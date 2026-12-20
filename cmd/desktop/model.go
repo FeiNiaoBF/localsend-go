@@ -4,6 +4,7 @@ package main
 
 import (
 	"sort"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"localsend-go/internal/app"
@@ -23,6 +24,12 @@ type pageModel struct {
 	// offerBehind counts offers still waiting behind the one on screen.
 	offerBehind int
 	settingsUp  bool
+	// searchOver says the empty panel's search window has run out, so it
+	// shows the still hint and the refresh control instead of the spinner.
+	// searchLeft is how much of that window is left, for the frame the
+	// panel asks for when it runs out.
+	searchOver bool
+	searchLeft time.Duration
 }
 
 // deviceRow is one card in the device column: a discovered device, or a device
@@ -45,27 +52,38 @@ type offerModel struct {
 }
 
 // pageModel collects the frame's data and applies the state reconciliation
-// that used to live inside the view.
-func (s *HomeViewState) pageModel() pageModel {
+// that used to live inside the view. now is the frame's clock, which the
+// empty panel's search window is measured against.
+func (s *HomeViewState) pageModel(now time.Time) pageModel {
 	devices := s.app.Devices()
 	sessions := s.app.Sessions()
 	s.reconcileDevices(devices)
 	pending := pendingOffers(sessions)
 	s.observeOffers(pending)
 
+	rows := deviceRows(devices, s.snapshotSends())
 	model := pageModel{
 		alias:      s.currentAlias(),
 		notice:     s.takeNotice(),
 		selected:   s.snapshotSelected(),
-		devices:    deviceRows(devices, s.snapshotSends()),
+		devices:    rows,
 		target:     s.snapshotTarget(),
 		settingsUp: s.snapshotSettingsOpen(),
 	}
+	model.applySearch(len(rows), s.searchLeft(len(rows), now))
 	if len(pending) > 0 {
 		model.offer = offerOf(pending[0])
 		model.offerBehind = len(pending) - 1
 	}
 	return model
+}
+
+// applySearch records the empty panel's search state: with rows listed the
+// panel is neither searching nor over, and with none it is over once the
+// window's time is left.
+func (m *pageModel) applySearch(rows int, searchLeft time.Duration) {
+	m.searchLeft = searchLeft
+	m.searchOver = rows == 0 && searchLeft <= 0
 }
 
 // deviceRows lists live devices first and then the devices that went offline

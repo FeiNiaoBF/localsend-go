@@ -34,6 +34,12 @@ type HomeViewState struct {
 
 	settingsOpen bool
 	settings     settingsForm
+
+	// searchUntil is when the empty device panel's search window runs out;
+	// refreshPending reopens it on the next frame, counted from that frame's
+	// clock so the page needs no wall clock of its own.
+	searchUntil    time.Time
+	refreshPending bool
 }
 
 type selectedFile struct {
@@ -80,14 +86,35 @@ type settingsForm struct {
 	err         string
 }
 
+const (
+	// searchWindow is how long the empty device panel spins before it says
+	// nothing was found and offers a refresh. A LocalSend peer answers an
+	// announcement within a couple of seconds, so a shorter wait would flip
+	// to the still hint on a network where someone is still about to reply.
+	// It is under the ten seconds a person waits at startup, which includes
+	// the time the window takes to come up before the first frame.
+	searchWindow = 8 * time.Second
+	// desktopAnnounceInterval is how often the desktop repeats its multicast
+	// announcement; it also enables expiry of devices that stopped answering.
+	desktopAnnounceInterval = 30 * time.Second
+)
+
+// desktopAppConfig is what the desktop hands app.NewUI. The announce interval
+// stays positive: without it discovery announces only in its startup burst
+// and never expires a device.
+func desktopAppConfig(cfg desktopConfig) app.UIConfig {
+	return app.UIConfig{
+		Alias:            cfg.Alias,
+		ReceiveDir:       cfg.ReceiveDir,
+		ReceiveApproval:  approvalFromString(cfg.ReceiveApproval),
+		OfferTimeout:     30 * time.Second,
+		AnnounceInterval: desktopAnnounceInterval,
+	}
+}
+
 func newHomeState() (*HomeViewState, error) {
 	cfg, cfgErr := loadDesktopConfig()
-	application, err := app.NewUI(app.UIConfig{
-		Alias:           cfg.Alias,
-		ReceiveDir:      cfg.ReceiveDir,
-		ReceiveApproval: approvalFromString(cfg.ReceiveApproval),
-		OfferTimeout:    30 * time.Second,
-	})
+	application, err := app.NewUI(desktopAppConfig(cfg))
 	if err != nil {
 		return nil, fmt.Errorf("create app: %w", err)
 	}
@@ -202,6 +229,47 @@ func (s *HomeViewState) setNotice(notice string) {
 	s.mu.Lock()
 	s.notice = notice
 	s.mu.Unlock()
+	s.winInvalidate()
+}
+
+// searchLeft reports how much of the empty panel's search window is left at
+// now. The window opens the first time the list is empty after holding a
+// device, and again after a refresh; once it has run out the panel stays on
+// the still hint until the user asks again. A listed device closes it, so
+// the next empty list searches afresh.
+func (s *HomeViewState) searchLeft(rows int, now time.Time) time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if rows > 0 {
+		s.searchUntil = time.Time{}
+		s.refreshPending = false
+		return 0
+	}
+	if s.refreshPending || s.searchUntil.IsZero() {
+		s.refreshPending = false
+		s.searchUntil = now.Add(searchWindow)
+		return searchWindow
+	}
+	left := s.searchUntil.Sub(now)
+	if left <= 0 {
+		return 0
+	}
+	return left
+}
+
+// refreshDevices reopens the empty panel's search window and announces now,
+// so a peer whose heartbeat was missed answers without waiting for the next
+// one.
+func (s *HomeViewState) refreshDevices() {
+	s.mu.Lock()
+	s.refreshPending = true
+	application := s.app
+	s.mu.Unlock()
+	if application != nil {
+		if err := application.Announce(); err != nil {
+			s.setNotice(fmt.Sprintf("无法发送搜索公告：%v", err))
+		}
+	}
 	s.winInvalidate()
 }
 

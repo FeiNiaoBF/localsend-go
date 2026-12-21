@@ -2,7 +2,7 @@
   "name": "LocalSend Go",
   "slug": "localsend-go",
   "identifier": "io.github.feiniaobf.localsendgo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "FeiNiaoBF",
   "copyright": "Copyright 2026 FeiNiaoBF",
   "main": "./cmd/desktop",

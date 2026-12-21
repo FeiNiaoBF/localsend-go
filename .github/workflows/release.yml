@@ -68,8 +68,8 @@ jobs:
         run: |
           $installer = "dist/windows-amd64/localsend-go-setup-${{ steps.version.outputs.version }}-amd64.exe"
           $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $(Split-Path $installer -Leaf)" | Set-Content -Path dist/checksums.txt -Encoding ascii
-          Get-Content dist/checksums.txt
+          "$hash  $(Split-Path $installer -Leaf)" | Set-Content -Path dist/SHA256SUMS -Encoding ascii
+          Get-Content dist/SHA256SUMS
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
@@ -77,7 +77,7 @@ jobs:
           name: localsend-go-windows-amd64
           path: |
             dist/windows-amd64/localsend-go-setup-*-amd64.exe
-            dist/checksums.txt
+            dist/SHA256SUMS
           if-no-files-found: error
 
       - name: Create draft release
@@ -91,4 +91,4 @@ jobs:
             --title "LocalSend Go ${{ steps.version.outputs.version }}" `
             --notes-file CHANGELOG.md `
             "dist/windows-amd64/localsend-go-setup-${{ steps.version.outputs.version }}-amd64.exe" `
-            "dist/checksums.txt"
+            "dist/SHA256SUMS"

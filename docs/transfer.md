@@ -21,19 +21,20 @@
 
 ## 2. 接收授权
 
-CLI 需要同时显式指定两项：
+桌面端默认每次询问。请求到达时，先确认发送方、文件和当前接收目录，再点“接收”或“拒绝”。保存新目录后需从托盘退出并重新启动应用才会切换。
+
+CLI 默认关闭接收。要在终端逐次确认，可以运行以下命令。
 
 ```powershell
 go run ./cmd/cli -alias "Go Device" `
-  -receive-dir "$env:USERPROFILE\Downloads\localsend" -accept
+  -receive-dir "$env:USERPROFILE\Downloads\localsend" -ask
 ```
 
-- 只给 `-receive-dir`：`prepare-upload` 返回 403，不接收文件。
-- 两者都不给：不注册上传路由，接收功能关闭。
-- 只给 `-accept` 或 `-ask`：CLI 启动前报错。
-- `-ask`：显示 offer，读取 `y`/`n`；EOF 拒绝待确认 offer。
+- 仅指定 `-receive-dir` 时，`prepare-upload` 返回 403。
+- 配合 `-ask` 时，输入 `y` 接受或 `n` 拒绝。输入流结束时拒绝待确认的请求。`-ask` 不能与 `-accept` 或 `-json` 同用。
+- 配合 `-accept` 时自动接收。两种批准方式都要求指定 `-receive-dir`。
 
-CLI 支持三种接收模式：默认拒绝、`-accept` 自动接受、`-ask` 逐次确认。`-ask` 必须配合 `-receive-dir`，不能与 `-accept` 或 `-json` 同用；app/UI 可继续使用 `AcceptTransfer`/`RejectTransfer`/`CancelReceive`。取舍见[决策 0007](decisions/0007-receive-offer-contract.md)和[决策 0008](decisions/0008-cli-ask.md)。
+授权接口和终端交互的取舍见[决策 0007](decisions/0007-receive-offer-contract.md)和[决策 0008](decisions/0008-cli-ask.md)。
 
 ## 3. 会话与文件处理
 
@@ -53,7 +54,7 @@ CLI 支持三种接收模式：默认拒绝、`-accept` 自动接受、`-ask` �
 
 ## 4. 接收事件与快照
 
-接收端通过 `Service.ReceiveEvents()` 提供事件流，通过 `Service.Sessions()` 提供权威快照。app 层对应暴露 `App.ReceiveEvents()` 和 `App.Sessions()`；CLI 不新增参数，也不打印这些事件，现有日志和 `-accept` 行为不变。
+接收端通过 `Service.ReceiveEvents()` 提供事件流，通过 `Service.Sessions()` 提供权威快照。桌面端和 CLI 的 `-ask` 通过 `App.ReceiveEvents()` 和 `App.Sessions()` 跟踪待确认请求。`-json` 不输出接收事件。
 
 | 事件状态 | 含义 |
 | --- | --- |
@@ -86,7 +87,7 @@ app 层命令：
 - 接收未启用时返回 `ErrReceiveDisabled`；app 还导出 `ErrReceiveOfferNotFound`、`ErrReceiveOfferNotPending`、`ErrReceiveSessionNotFound`、`ErrReceiveSessionNotActive`，UI 不需要 import transfer 判断常见错误；
 - rejected/cancelled 会话不保留在 `Sessions()` 中，UI 通过事件观察终态。
 
-CLI 授权：`-receive-dir` 开启路由，`-accept` 自动接受，`-ask` 逐次确认；`-ask` 需要 `-receive-dir`，不能与 `-accept` 或 `-json` 同用。app 的 `ReceiveApproval` 为空时从旧 `AcceptTransfers` 映射为 auto/deny；显式 `ReceiveApproval` 优先。
+app 优先使用显式设置的 `ReceiveApproval`。该字段为空时，根据旧字段 `AcceptTransfers` 选择自动接受或拒绝。
 
 ## 5. 资源上限
 
@@ -117,9 +118,7 @@ CLI 授权：`-receive-dir` 开启路由，`-accept` 自动接受，`-ask` 逐�
 
 - **无 PIN。** 接收方不设置 PIN；发送方要求 PIN 的场景不在范围内。
 - **无部分接受。** `prepare-upload` 要么接受全部文件，要么整体拒绝。
-- **CLI ask 是终端模式。** `-ask` 已接入 stdin 提示，但没有桌面 UI、拖放或托盘。
 - **无断点续传和重试语义。** 失败文件标记为 failed，重复上传返回 409；发送方需要重新协商会话。
-- **CLI 不输出接收事件。** 核心已提供 `ReceiveEvents()`/`Sessions()`，但 CLI 仍只打印接收日志；UI 接入后再消费事件。
 - **进程崩溃可能遗留临时文件。** 正常退出、取消和过期会清理；强制终止或断电后不会在下次启动时自动清扫 `.localsend-*.part`。
 - **跨进程同名文件竞态。** 进程内用互斥锁选择不冲突的名称；两个进程写同一目录仍可能竞争，最终 rename 由操作系统决定。
 - **Windows 保留名。** `CON`、`NUL` 等名称可能在上传发布时被操作系统拒绝，当前不预先拦截。
@@ -145,5 +144,5 @@ go run ./cmd/cli -alias "Go Device" `
 - 会话绑定 IP 和 Token，避免同一局域网内其他主机复用会话字串。
 - 失败文件不让会话无限重试；发送方重新 `prepare-upload` 更清晰。
 - 会话过期时间按最后一次活动计算；上传进行中的会话不清理。
-- 接收授权用两个显式 flag，而不是“有目录就收”，避免默认暴露写入能力。
-- 接收事件、offer 和接受/拒绝命令已在 transfer/app/CLI 提供；CLI `-ask` 消费 offered/cancelled 事件，UI 后续消费 `ReceiveEvents()`、`Sessions()` 和命令。
+- CLI 将接收目录和写入授权分开设置，避免指定目录后默认自动写入。
+- 桌面端与 CLI 的 `-ask` 都通过 `AcceptTransfer` 和 `RejectTransfer` 提交决定。

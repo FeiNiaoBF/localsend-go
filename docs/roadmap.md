@@ -1,9 +1,13 @@
 # 路线图
 
-**状态：** Windows 0.2.0 Pre-release 已发布；后续阶段是规划，不是稳定版承诺。<br>
-**当前交付：** Windows 0.2.0 未签名 Pre-release 安装包（桌面首页）；阶段 1 协议核心和 CLI 仍以源码交付。发布页：[v0.2.0 Pre-release](https://github.com/FeiNiaoBF/localsend-go/releases/tag/v0.2.0)。
+Windows 0.3.0 处于源码开发阶段，发布日期和后续版本范围尚未确定。
+可下载的 Windows 安装包仍为未签名的 [v0.2.0 Pre-release](https://github.com/FeiNiaoBF/localsend-go/releases/tag/v0.2.0)。
 
-本文只记录后续工作方向。阶段范围、顺序和时间可能调整；具体能力以 [README.md](../README.md)、[协议契约](protocol.md) 和[验证记录](verification.md) 为准。
+## 0.3.0 的范围
+
+本轮只改 Windows 桌面体验，包括浅色和深色主题、文件拖放、设备选择、接收确认和设置。CLI、协议行为与接收授权默认值保持不变。具体变更见[更新日志](../CHANGELOG.md)，使用方法见 [README](../README.md)。
+
+发布前还需在 Windows 实机上检查系统主题切换、资源管理器拖放、原生目录选择和实际收发。检查范围见[验证记录](verification.md)。这些项目只用于本轮验收，后续阶段仍可调整。
 
 ## 阶段
 
@@ -27,7 +31,7 @@
 
 ## 桌面阶段现状
 
-阶段 2 已在 Windows 发布 0.2.0 Pre-release：设备列表、文件选择、接收确认、进度/取消、设置、托盘和后台接收均已完成并验证。仍待验证：
+Windows 0.2.0 预发布版提供设备列表、文件选择、接收确认、进度和取消、设置、托盘和后台接收。除本轮列出的 Windows 检查外，以下项目仍待验证。
 
 - Linux/macOS 桌面环境。
 - 代码签名、自动更新和干净用户/虚拟机安装。

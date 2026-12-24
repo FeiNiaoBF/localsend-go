@@ -1,18 +1,32 @@
 # 验证记录
 
-**最近更新：** 2026-12-05
-**实测环境：** Windows 11 x64，Go 1.27.3  
-**交叉编译环境：** 同一主机，仅编译，未运行
+## 1. 0.3.0 源码检查
 
-## 1. 结论
+2026-12-23 在 Windows x64 上使用 Go 1.27.3、MyGo v0.11.0 检查。0.3.0 尚未发布。当前可下载的 Windows 安装包为 0.2.0 预发布版。
 
-Windows 0.1.0 Pre-release 已发布，安装、官方 CLI 双向收发和卸载已验收。确定性的协议解析、会话状态、校验、取消、清理、S12 逐次授权核心、S13 app 命令和 S14 CLI ask 由 Go 测试覆盖。官方 LocalSend 1.18.2 已完成双向发现、Go→官方显式 URL/alias、官方 GUI→Go 1 KiB、官方 CLI→Go 空文件/100 MiB、拒绝、取消和 HTTP 混合协议；桌面首页与官方 CLI 1.18.2 的双向文件、接受、拒绝、取消和隐藏到托盘接收已实测；官方 GUI 1.19.0 的双向收发也已实测，目标 1.18.2 GUI 未复测。PIN 未实现，官方错误注入矩阵、Linux/macOS 实机、跨 VLAN/VPN 仍未验证。
+| 检查 | 命令或方法 | 结果 |
+| --- | --- | --- |
+| 格式和静态检查 | `gofmt -l .`、`go vet ./...`、`go vet -tags mygo ./cmd/desktop` | 通过 |
+| 核心、CLI 和仓库约束 | `go test ./... -count=1` | 通过。沙箱内组播发现超时，允许本机组播后在沙箱外重跑全套通过 |
+| 桌面端 | `go test -tags mygo ./cmd/desktop -count=1` | 通过。覆盖主题切换、键盘选择设备、拖放去重、离线提示、接收请求与设置草稿、别名校验和相对目录 |
+| 本机构建 | `go build ./...`、`go build -tags mygo -o NUL ./cmd/desktop` | 通过。使用 `-o NUL` 保留已有的本地可执行文件 |
+| 版本注入 | `go build -tags mygo -ldflags "-X main.version=v0.1.0" -o NUL ./cmd/desktop` | 通过。`TestDesktopVersion` 另行校验开发版、打包版本和显式注入值的优先级 |
+| Windows 图形程序 | `go build -tags mygo -ldflags "-H=windowsgui -X main.version=v0.3.0" -o bin/localsend-go-desktop-0.3.0.exe ./cmd/desktop` | 通过。PE 子系统为 2，`go version -m` 显示版本注入参数 |
+| 交叉编译 | `CGO_ENABLED=0`，分别设置 `GOOS/GOARCH` 为 `linux/amd64`、`darwin/arm64` 后运行 `go build ./...`。Linux 另运行 `go build -tags mygo -o NUL ./cmd/desktop` | 均通过，仅编译 |
+| 离屏检查 | MyGo `ui.NewTesterWith`，模拟设备和文件，窗口 1020 × 640 | 查看了浅色、深色、空列表、发送进度、设置和接收确认。文字缩放 150% 时，长名称和路径仍给操作按钮留出空间 |
+| 竞态检测 | `go test -race ./...`、`go test -race -tags mygo ./cmd/desktop` | 未执行完。本机默认关闭 cgo，启用后缺少 `gcc` |
 
-MyGo native UI spike 已在 Windows 11 x64 实测文件选择返回、接收确认和发送进度/取消；`cmd/desktop` 已在此基础上重构为桌面 MVP 首页，并作为 Windows 0.1.0 Pre-release 发布，证据见 S15、S16、S21 与 S22。它仍不是跨平台或稳定版桌面客户端。
+### 本版待实机验证
 
-Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官方客户端兼容。
+- 在 Windows 设置中切换浅色、深色、强调色和透明效果，检查运行中的窗口与 Mica 背景。
+- 从资源管理器拖入多个文件和目录，核对去重、跳过提示和总大小。用原生目录选择器更改保存位置，从托盘退出后重启，核对实际落盘目录。
+- 与官方客户端双向收发，检查接收、拒绝、取消和隐藏到托盘后的接收。处理请求后确认仍能继续编辑之前的设置草稿。
 
-## 2. 本次执行的检查
+### 历史结果的适用范围
+
+第 2 至 22 节保留历次验证记录。第 4 节记录 Go CLI 与官方客户端的互通。第 19 节记录桌面端与官方 CLI 1.18.2、GUI 1.19.0 的双向收发。第 21、22 节仅覆盖 0.1.0 安装包。本轮未复测官方客户端互通、安装和卸载。
+
+## 2. 历史检查命令
 
 | 日期 | 检查 | 命令 | 结果 |
 | --- | --- | --- | --- |
@@ -36,7 +50,7 @@ Go 对 Go 的测试通过只证明当前实现内部一致，不能证明与官�
 
 本节是历史记录；可复现的自动化检查以 `.github/workflows/ci.yml` 的输出为准，此处不记录测试数量。
 
-## 3. 覆盖范围
+## 3. 历史验证范围
 
 | 领域 | 已覆盖 | 未覆盖 |
 | --- | --- | --- |

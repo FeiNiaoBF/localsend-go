@@ -372,7 +372,7 @@ func dialog(c *ui.Context, width float32, content func()) {
 	t := c.Theme()
 	open := true
 	ui.DialogBase(c, &open, func(backdrop, panelEl ui.Element) {
-		backdrop.Background(ui.RGBA(2, 7, 12, 0.74))
+		backdrop.Background(dialogScrim(t))
 		panelEl.Width(width).MaxWidthPercent(percentLimit).Padding(panelPad+4).Gap(pageGap).
 			Radius(radiusPanel).Background(t.Surface).Border(hairline, t.Border)
 		content()

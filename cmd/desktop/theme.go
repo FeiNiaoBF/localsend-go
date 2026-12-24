@@ -17,8 +17,7 @@ const (
 	typeMeta  float32 = 12
 )
 
-// Corner radii, one per layer: a panel, a card inside it, a control inside
-// that, a pill, and a round dot sized from pillDot.
+// Corner radii for a panel, a nested card, a control and a circle.
 const (
 	radiusPanel   float32 = 16
 	radiusCard    float32 = 10
@@ -26,90 +25,87 @@ const (
 	radiusPill    float32 = 999
 )
 
-// layout holds the fixed sizes the page geometry depends on.
 const (
-	panelGap       float32 = 18
+	panelGap       float32 = 16
 	panelPad       float32 = 20
 	cardPad        float32 = 13
 	cardGap        float32 = 8
 	panelHeaderGap float32 = 12
 	listGap        float32 = 9
-	rowPadV        float32 = 10
-	rowPadH        float32 = 12
-	topBarH        float32 = 48
+	rowPadV        float32 = 11
+	rowPadH        float32 = 8
+	topBarH        float32 = 40
 	statusLineH    float32 = 22
 	pagePad        float32 = 22
+	devicesWidth   float32 = 336
 	workbenchGrow  float32 = 64
 	devicesGrow    float32 = 36
 
 	dialogWidth   float32 = 500
 	settingsWidth float32 = 560
-	pageGap       float32 = 14
-	pillDot       float32 = 8
-	avatarSize    float32 = 28
+	pageGap       float32 = 16
+	avatarSize    float32 = 34
 	iconButton    float32 = 36
 	removeButton  float32 = 28
-	pickButtonW   float32 = 220
-	pickButtonH   float32 = 54
+	pickButtonW   float32 = 150
+	pickButtonH   float32 = 40
+	sendButtonW   float32 = 228
 	sendButtonH   float32 = 40
 	offerListMaxH float32 = 170
 	percentLimit  float32 = 92
 )
 
-// desktopTheme returns the one theme the app uses. Every color in the UI comes
-// from here; a widget never picks its own.
-//
-// The page background is translucent rather than black: the window carries a
-// system material (Mica on Windows 11, the under-window vibrancy elsewhere), and
-// painting an opaque color over it would hide the only part of the design that
-// makes the app look native. The panels sit on that material as solid surfaces,
-// so text keeps a known backdrop.
-func desktopTheme(accent ui.Color, opaque bool) *ui.Theme {
-	t := ui.DarkTheme()
-	page := ui.Transparent
-	if opaque {
-		// The desktop asked for opaque surfaces, so the material is not drawn
-		// and the page has to carry the background itself.
-		page = ui.Hex("#08121b")
+// Let Mica show between panels. Cards and dialogs need solid backgrounds
+// so their contents stay readable over both window materials and other UI.
+func desktopTheme(dark bool, prefs ui.Preferences) *ui.Theme {
+	var t *ui.Theme
+	if dark {
+		t = ui.DarkTheme()
+		t.Background = ui.Hex("#0d151f")
+		t.Surface = ui.Hex("#15212e")
+		t.SurfaceHover = ui.Hex("#1c2c3c")
+		t.SurfacePressed = ui.Hex("#263b4d")
+		t.Border = ui.Hex("#385064")
+		t.Text = ui.Hex("#ecf6ff")
+		t.TextMuted = ui.Hex("#a4bbcc")
+		t.Danger = ui.Hex("#ff99a8")
+		t.Warning = ui.Hex("#ffd18a")
+		t.Success = ui.Hex("#77e6ae")
+		t.Scrollbar = ui.Hex("#567287")
+		if prefs.Accent.A == 0 {
+			prefs.Accent = ui.Hex("#76dcff")
+		}
+	} else {
+		t = ui.LightTheme()
+		t.Background = ui.Hex("#edf2f8")
+		t.Surface = ui.Hex("#fcfdff")
+		t.SurfaceHover = ui.Hex("#f1f5fa")
+		t.SurfacePressed = ui.Hex("#e1eaf4")
+		t.Border = ui.Hex("#c3d0df")
+		t.Text = ui.Hex("#17283b")
+		t.TextMuted = ui.Hex("#50647a")
+		t.Danger = ui.Hex("#b3233b")
+		t.Warning = ui.Hex("#895000")
+		t.Success = ui.Hex("#126847")
+		t.Scrollbar = ui.Hex("#91a6bd")
+		if prefs.Accent.A == 0 {
+			prefs.Accent = ui.Hex("#0067b8")
+		}
 	}
-	t.Background = page
-	t.Surface = ui.Hex("#0f1d29").Alpha(0.86)
-	t.SurfaceHover = ui.Hex("#142737").Alpha(0.92)
-	t.SurfacePressed = ui.Hex("#183044")
-	t.Border = ui.Hex("#29475a")
-	t.Text = ui.Hex("#e2f4ff")
-	t.TextMuted = ui.Hex("#83a2b4")
-	t.Accent = accent
-	t.AccentHover = accent.Mix(ui.RGB(255, 255, 255), 0.16)
-	t.AccentPressed = accent.Mix(ui.RGB(0, 0, 0), 0.12)
-	t.AccentText = ui.Hex("#06131b")
-	t.Inverse = ui.Hex("#0f1d29")
-	t.InverseText = ui.Hex("#e2f4ff")
-	t.Danger = ui.Hex("#ff8296")
-	t.Warning = ui.Hex("#ffd18a")
-	t.Success = ui.Hex("#77e6ae")
-	t.Selection = t.Accent.Alpha(0.28)
-	t.Focus = t.Accent
-	t.Scrollbar = ui.Hex("#345a70")
+	if !prefs.ReduceTransparency && !prefs.HighContrast {
+		t.Background = ui.Transparent
+	}
 	t.Radius = radiusControl
 	t.Spacing = 4
 	t.FontSize = typeBody
-	return t
+	return t.WithPreferences(prefs)
 }
 
-// defaultAccent is the cyan the page carried before it followed the desktop.
-// It stays as the fallback for a desktop that reports no accent color.
-var defaultAccent = ui.Hex("#76dcff")
-
-// systemAccent reads the desktop's accent color, so a user who picks a color in
-// Windows settings sees the app follow it. A desktop without one, or one asking
-// for less transparency, gets the fallback and opaque panels instead.
-func systemAccent(c *ui.Context) (accent ui.Color, opaque bool) {
-	prefs := c.Preferences()
-	if prefs.Accent.A == 0 {
-		return defaultAccent, prefs.ReduceTransparency
+func dialogScrim(t *ui.Theme) ui.Color {
+	if t.Dark {
+		return ui.RGBA(2, 7, 12, 0.60)
 	}
-	return ui.RGB(prefs.Accent.R, prefs.Accent.G, prefs.Accent.B), prefs.ReduceTransparency
+	return ui.RGBA(16, 30, 50, 0.30)
 }
 
 // panel starts a page-level surface: background, hairline, panel radius.
@@ -136,16 +132,21 @@ func metaTextf(c *ui.Context, format string, args ...any) ui.Element {
 	return ui.Textf(c, format, args...).FontSize(typeMeta).TextColor(c.Theme().TextMuted)
 }
 
-// quietButton is the secondary action: send, cancel, reset, clear.
+// quietButton is a secondary action.
 func quietButton(c *ui.Context, label string) ui.Element {
 	t := c.Theme()
 	return ui.Button(c, label).Padding(6, 10).Radius(radiusControl).
-		Background(t.Surface).Border(hairline, t.Border).TextColor(t.TextMuted)
+		Background(t.Surface).Border(hairline, t.Border).TextColor(t.Text)
 }
 
 // bareButton is a small icon button with no fill of its own.
 func bareButton(c *ui.Context, label string, size float32) ui.Element {
 	t := c.Theme()
-	return ui.Button(c, label).Width(size).Height(size).Padding(0).
-		Background(t.Surface).Border(hairline, t.Border).TextColor(t.TextMuted)
+	button := ui.ButtonBase(c).Width(size).Height(size).Radius(radiusControl).TextColor(t.TextMuted)
+	if button.Pressed() {
+		button.Background(t.SurfacePressed)
+	} else if button.Hovered() {
+		button.Background(t.SurfaceHover).TextColor(t.Text)
+	}
+	return button.Children(func() { ui.Text(c, label) })
 }

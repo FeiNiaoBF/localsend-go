@@ -44,6 +44,33 @@ func TestStatusLineNamesOnlyTheDevice(t *testing.T) {
 // The corner used to hold a green dot labelled 在线, which was true whenever the
 // window was open and so told the user nothing. A dot that never changes is
 // worse than no dot: it reads as a control.
+func TestPageFollowsAppearanceChanges(t *testing.T) {
+	s := &HomeViewState{}
+	var theme *ui.Theme
+	tester := ui.NewTester(func(c *ui.Context) {
+		s.renderPage(c, pageModel{searchOver: true})
+		theme = c.Theme()
+	}, 1020, 640)
+	light := theme
+	if light.Dark || light.Surface.A != 255 || light.Text.R >= light.Surface.R {
+		t.Fatal("expected dark text on a solid light panel")
+	}
+	tester.SetDark(true)
+	if !theme.Dark || theme.Surface.A != 255 || theme.Text.R <= theme.Surface.R {
+		t.Fatal("expected light text on a solid dark panel")
+	}
+	yellow := ui.RGB(255, 240, 0)
+	tester.SetPreferences(ui.Preferences{Accent: yellow, ReduceTransparency: true})
+	if theme.Background.A != 255 || theme.Accent != yellow || theme.AccentText.R >= 128 {
+		t.Fatal("expected an opaque background and dark text on a yellow accent")
+	}
+	tester.SetDark(false)
+	tester.SetPreferences(ui.Preferences{Accent: ui.RGB(0, 0, 0), HighContrast: true})
+	if theme.Dark || theme.Background.A != 255 || theme.AccentText.R <= 128 {
+		t.Fatal("expected opaque high contrast mode and light text on black")
+	}
+}
+
 func TestTopBarHasNoAlwaysOnPresenceDot(t *testing.T) {
 	tester := renderPageModel(t, 1180, 760, pageModel{alias: "This-PC"})
 

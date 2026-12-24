@@ -22,6 +22,7 @@ type HomeViewState struct {
 	app      *app.App
 	win      *mygo.Window
 	stopApp  context.CancelFunc
+	version  string
 	cfg      desktopConfig
 	selected []selectedFile
 	// target is the device the next send goes to, by deviceSendKey. Clicking a
@@ -120,9 +121,10 @@ func newHomeState() (*HomeViewState, error) {
 	}
 
 	s := &HomeViewState{
-		app:   application,
-		cfg:   cfg,
-		sends: make(map[string]*sendState),
+		app:     application,
+		version: desktopVersion(version, mygo.App.Version()),
+		cfg:     cfg,
+		sends:   make(map[string]*sendState),
 		settings: settingsForm{
 			alias:       cfg.Alias,
 			receiveDir:  cfg.ReceiveDir,

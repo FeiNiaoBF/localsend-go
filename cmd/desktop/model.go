@@ -15,6 +15,8 @@ import (
 // hand-written model in a test.
 type pageModel struct {
 	alias    string
+	version  string
+	protocol string
 	notice   string
 	selected []selectedFile
 	devices  []deviceRow
@@ -62,8 +64,11 @@ func (s *HomeViewState) pageModel(now time.Time) pageModel {
 	s.observeOffers(pending)
 
 	rows := deviceRows(devices, s.snapshotSends())
+	info := s.app.Info()
 	model := pageModel{
-		alias:      s.currentAlias(),
+		alias:      info.Alias,
+		version:    s.version,
+		protocol:   info.Version,
 		notice:     s.takeNotice(),
 		selected:   s.snapshotSelected(),
 		devices:    rows,

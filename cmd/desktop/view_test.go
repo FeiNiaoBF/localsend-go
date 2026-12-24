@@ -441,6 +441,19 @@ func TestNoticeRendersInWarningColor(t *testing.T) {
 	}
 }
 
+func TestDesktopVersion(t *testing.T) {
+	for _, tt := range []struct{ injected, packaged, want string }{
+		{"", "", "dev"},
+		{"", "0.3.0", "v0.3.0"},
+		{"", "v0.3.0", "v0.3.0"},
+		{"v0.1.0", "0.3.0", "v0.1.0"},
+	} {
+		if got := desktopVersion(tt.injected, tt.packaged); got != tt.want {
+			t.Errorf("desktopVersion(%q, %q) = %q, want %q", tt.injected, tt.packaged, got, tt.want)
+		}
+	}
+}
+
 func TestSettingsDialogOnlyRendersWhenOpen(t *testing.T) {
 	closed := renderPageModel(t, 1180, 760, pageModel{alias: "This-PC"})
 	if closed.HasText("保存后需要重启应用才能生效。") {
@@ -449,9 +462,11 @@ func TestSettingsDialogOnlyRendersWhenOpen(t *testing.T) {
 
 	open := renderPageModel(t, 1180, 760, pageModel{
 		alias:      "This-PC",
+		version:    "v0.1.0",
+		protocol:   "2.2",
 		settingsUp: true,
 	})
-	for _, want := range []string{"设置", "设备别名", "接收保存目录", "接收批准策略", "每次询问", "保存"} {
+	for _, want := range []string{"设置", "设备别名", "接收保存目录", "接收批准策略", "每次询问", "关于", "LocalSend Go", "v0.1.0", "LocalSend v2.2", "Apache-2.0", "保存"} {
 		if !open.HasText(want) {
 			t.Errorf("open settings dialog is missing %q; texts = %v", want, open.Texts())
 		}

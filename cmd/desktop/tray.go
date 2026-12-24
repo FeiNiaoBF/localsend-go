@@ -30,9 +30,15 @@ func newTray(state *HomeViewState) (*mygo.Tray, error) {
 	return tray, nil
 }
 
-// trayIcon draws the 32x32 app mark so the tray never depends on a packaged
-// image file. The mark is drawn at 4x and averaged down for antialiasing.
 func trayIcon() []byte {
+	var out bytes.Buffer
+	_ = png.Encode(&out, appIcon())
+	return out.Bytes()
+}
+
+// The tray and the window share the same mark, drawn at 4x and averaged
+// down for antialiasing without depending on a packaged file.
+func appIcon() *image.NRGBA {
 	const (
 		size   = 32
 		scale  = 4
@@ -60,10 +66,7 @@ func trayIcon() []byte {
 	fillCircle(icon, 56*unit, 40*unit, 3*unit, text)
 	fillTriangle(icon, 16*unit, 40*unit, 24*unit, 32*unit, 24*unit, 48*unit, text)
 
-	icon = downsample(icon, size, scale)
-	var out bytes.Buffer
-	_ = png.Encode(&out, icon)
-	return out.Bytes()
+	return downsample(icon, size, scale)
 }
 
 func downsample(src *image.NRGBA, size, scale int) *image.NRGBA {

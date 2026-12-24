@@ -11,12 +11,27 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
 const appName = "localsend-go"
+
+// A plain go build can supply -X main.version=vX.Y.Z. MyGo packages
+// already carry their version through mygo build -version.
+var version string
+
+func desktopVersion(injected, packaged string) string {
+	if injected != "" {
+		return injected
+	}
+	if packaged == "" {
+		return "dev"
+	}
+	return "v" + strings.TrimPrefix(packaged, "v")
+}
 
 func main() {
 	logPath, closeLog := setupLogging()

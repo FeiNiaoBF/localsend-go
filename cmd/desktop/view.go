@@ -16,6 +16,8 @@ func (s *HomeViewState) view(c *ui.Context) {
 	s.renderPage(c, s.pageModel(c.Now()))
 }
 
+var appMark = ui.NewBitmap(appIcon())
+
 // renderTopBar names the app and offers settings. Who this device is belongs in
 // the status line at the bottom: it is reference, not something to look at
 // first, and the corner it used to sit in showed a green dot that never changed.
@@ -351,6 +353,17 @@ func (s *HomeViewState) renderSettings(c *ui.Context, m pageModel) {
 			})
 			ui.Field(c, "接收批准策略", func() {
 				ui.Segmented(c, &s.settings.approvalIdx, "每次询问", "自动接收", "拒绝")
+			})
+			card(c).Children(func() {
+				ui.Text(c, "关于").FontSize(typeBody).Bold()
+				ui.Row(c).FillWidth().Gap(panelHeaderGap).AlignItems(ui.Center).Children(func() {
+					ui.Image(c, appMark).Width(32).Height(32)
+					ui.Text(c, "LocalSend Go").Bold()
+					meta(c, m.version)
+					ui.Spacer(c).Grow(1)
+					meta(c, "LocalSend v"+m.protocol)
+					meta(c, "Apache-2.0")
+				})
 			})
 			if s.settings.err != "" {
 				ui.Text(c, s.settings.err).FontSize(typeMeta).TextColor(t.Danger).Wrap()

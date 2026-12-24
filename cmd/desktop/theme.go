@@ -35,11 +35,8 @@ const (
 	rowPadV        float32 = 11
 	rowPadH        float32 = 8
 	topBarH        float32 = 40
-	statusLineH    float32 = 22
 	pagePad        float32 = 22
 	devicesWidth   float32 = 336
-	workbenchGrow  float32 = 64
-	devicesGrow    float32 = 36
 
 	dialogWidth   float32 = 500
 	settingsWidth float32 = 560

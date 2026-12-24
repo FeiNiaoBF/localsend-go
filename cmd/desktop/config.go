@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"localsend-go/internal/app"
 )
@@ -60,7 +62,7 @@ func loadDesktopConfig() (desktopConfig, error) {
 	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		if err := ensureReceiveDir(defaults.ReceiveDir); err != nil {
+		if err := defaults.ensureReceiveDir(); err != nil {
 			return defaults, err
 		}
 		return defaults, nil
@@ -73,7 +75,7 @@ func loadDesktopConfig() (desktopConfig, error) {
 		return defaults, fmt.Errorf("decode desktop config: %w", err)
 	}
 	cfg.normalize(defaults)
-	if err := ensureReceiveDir(cfg.ReceiveDir); err != nil {
+	if err := cfg.ensureReceiveDir(); err != nil {
 		return defaults, err
 	}
 	return cfg, nil
@@ -81,7 +83,7 @@ func loadDesktopConfig() (desktopConfig, error) {
 
 func (c *desktopConfig) normalize(defaults desktopConfig) {
 	c.Alias = strings.TrimSpace(c.Alias)
-	if c.Alias == "" {
+	if validateAlias(c.Alias) != nil {
 		c.Alias = defaults.Alias
 	}
 	c.ReceiveDir = strings.TrimSpace(c.ReceiveDir)
@@ -95,14 +97,25 @@ func (c *desktopConfig) normalize(defaults desktopConfig) {
 	}
 }
 
-func saveDesktopConfig(cfg desktopConfig) error {
-	if strings.TrimSpace(cfg.Alias) == "" {
+// Match the discovery alias limits before persisting a value that would
+// keep the desktop from starting. The limit is in UTF-8 bytes.
+func validateAlias(alias string) error {
+	switch {
+	case strings.TrimSpace(alias) == "":
 		return errors.New("设备别名不能为空")
+	case len(alias) > 256:
+		return errors.New("设备别名不能超过 256 个 UTF-8 字节")
+	case !utf8.ValidString(alias) || strings.ContainsFunc(alias, unicode.IsControl):
+		return errors.New("设备别名包含无效字符或控制字符")
 	}
-	if strings.TrimSpace(cfg.ReceiveDir) == "" {
-		return errors.New("接收保存目录不能为空")
+	return nil
+}
+
+func (cfg *desktopConfig) save() error {
+	if err := validateAlias(cfg.Alias); err != nil {
+		return err
 	}
-	if err := ensureReceiveDir(cfg.ReceiveDir); err != nil {
+	if err := cfg.ensureReceiveDir(); err != nil {
 		return err
 	}
 	path, err := desktopConfigPath()
@@ -123,10 +136,20 @@ func saveDesktopConfig(cfg desktopConfig) error {
 	return nil
 }
 
-func ensureReceiveDir(dir string) error {
+// Resolve a typed relative path once, so the saved directory and the one in
+// the offer dialog stay the same when the app starts from another folder.
+func (cfg *desktopConfig) ensureReceiveDir() error {
+	if strings.TrimSpace(cfg.ReceiveDir) == "" {
+		return errors.New("接收保存目录不能为空")
+	}
+	dir, err := filepath.Abs(cfg.ReceiveDir)
+	if err != nil {
+		return fmt.Errorf("resolve receive directory: %w", err)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create receive directory %q: %w", dir, err)
 	}
+	cfg.ReceiveDir = dir
 	return nil
 }
 

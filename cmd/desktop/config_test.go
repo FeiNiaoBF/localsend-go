@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -39,7 +40,7 @@ func TestDesktopConfigRoundTrip(t *testing.T) {
 				ReceiveDir:      filepath.Join(home, "Downloads", "localsend-go"),
 				ReceiveApproval: approval,
 			}
-			if err := saveDesktopConfig(want); err != nil {
+			if err := want.save(); err != nil {
 				t.Fatalf("save config: %v", err)
 			}
 			path, err := desktopConfigPath()
@@ -57,6 +58,24 @@ func TestDesktopConfigRoundTrip(t *testing.T) {
 				t.Fatalf("loaded config = %+v, want %+v", got, want)
 			}
 		})
+	}
+}
+
+func TestRelativeReceiveDirSurvivesChangingWorkingDirectory(t *testing.T) {
+	home := isolateDesktopConfigEnv(t)
+	t.Chdir(home)
+	cfg := desktopConfig{Alias: "desktop", ReceiveDir: "inbox", ReceiveApproval: approvalAsk}
+	if err := cfg.save(); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(home, "inbox")
+	if cfg.ReceiveDir != want {
+		t.Fatalf("saved directory = %q, want %q", cfg.ReceiveDir, want)
+	}
+	t.Chdir(want)
+	got, err := loadDesktopConfig()
+	if err != nil || got.ReceiveDir != want {
+		t.Fatalf("directory on restart = %q, want %q, err = %v", got.ReceiveDir, want, err)
 	}
 }
 
@@ -96,9 +115,35 @@ func TestSaveDesktopConfigRejectsEmptyFields(t *testing.T) {
 		{Alias: "desktop", ReceiveDir: " ", ReceiveApproval: approvalAsk},
 	}
 	for _, cfg := range tests {
-		if err := saveDesktopConfig(cfg); err == nil {
-			t.Errorf("saveDesktopConfig(%+v) accepted empty fields", cfg)
+		if err := cfg.save(); err == nil {
+			t.Errorf("accepted empty fields in %+v", cfg)
 		}
+	}
+}
+
+func TestAliasValidationKeepsTheOtherSettings(t *testing.T) {
+	home := isolateDesktopConfigEnv(t)
+	valid := desktopConfig{
+		Alias:           strings.Repeat("名", 85) + "a", // 256 bytes
+		ReceiveDir:      filepath.Join(home, "chosen"),
+		ReceiveApproval: approvalDeny,
+	}
+	if err := valid.save(); err != nil {
+		t.Fatal(err)
+	}
+	for _, alias := range []string{valid.Alias + "b", "name\nline", "bad\xff"} {
+		cfg := valid
+		cfg.Alias = alias
+		if err := cfg.save(); err == nil {
+			t.Errorf("accepted invalid alias %q", alias)
+		}
+		cfg.normalize(desktopConfig{Alias: "local"})
+		if cfg.Alias != "local" || cfg.ReceiveDir != valid.ReceiveDir || cfg.ReceiveApproval != valid.ReceiveApproval {
+			t.Errorf("wrong fallback for invalid alias: %+v", cfg)
+		}
+	}
+	if got, err := loadDesktopConfig(); err != nil || got != valid {
+		t.Errorf("last valid config changed: %+v, %v", got, err)
 	}
 }
 

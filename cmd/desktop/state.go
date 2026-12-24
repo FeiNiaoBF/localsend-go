@@ -684,7 +684,7 @@ func (s *HomeViewState) saveSettings() {
 		ReceiveDir:      strings.TrimSpace(form.receiveDir),
 		ReceiveApproval: approvalString(approvalFromIndex(form.approvalIdx)),
 	}
-	if err := saveDesktopConfig(cfg); err != nil {
+	if err := cfg.save(); err != nil {
 		s.settings.err = err.Error()
 		s.winInvalidate()
 		return

@@ -38,10 +38,12 @@ const (
 )
 
 // sendHashBufferPool reuses the hash buffer across sends; each send still
-// hashes its file independently.
+// hashes its file independently. Storing a *[]byte avoids the per-Put slice
+// copy that pooling a bare slice would cause (staticcheck SA6002).
 var sendHashBufferPool = sync.Pool{
 	New: func() any {
-		return make([]byte, sendHashBufferSize)
+		buf := make([]byte, sendHashBufferSize)
+		return &buf
 	},
 }
 
@@ -411,8 +413,8 @@ func hashSendFile(ctx context.Context, path string) (string, int64, time.Time, e
 	}
 
 	hasher := sha256.New()
-	buffer := sendHashBufferPool.Get().([]byte)
-	defer sendHashBufferPool.Put(buffer)
+	buffer := *sendHashBufferPool.Get().(*[]byte)
+	defer sendHashBufferPool.Put(&buffer)
 	for {
 		if err := ctx.Err(); err != nil {
 			return "", 0, time.Time{}, err

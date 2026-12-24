@@ -3,6 +3,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -24,15 +26,11 @@ func renderPageModel(t *testing.T, width, height int, m pageModel) *ui.Tester {
 	return tester
 }
 
-// The status line names the device and stops there. The port and the approval
-// policy are settings: nobody edits the port from the page, and the policy only
-// decides anything when an offer arrives. Printing them made the app look busier
-// without making anything easier to do, so they belong in the settings dialog.
-func TestStatusLineNamesOnlyTheDevice(t *testing.T) {
+func TestTopBarNamesOnlyTheDevice(t *testing.T) {
 	tester := renderPageModel(t, 1180, 760, pageModel{alias: "DESKTOP-LK0TT01"})
 
 	if !tester.HasText("DESKTOP-LK0TT01") {
-		t.Errorf("status line does not name the device; texts = %v", tester.Texts())
+		t.Errorf("top bar does not name the device; texts = %v", tester.Texts())
 	}
 	for _, unwanted := range []string{"端口", "每次询问", "自动接收", "拒绝接收"} {
 		if tester.HasText(unwanted) {
@@ -41,9 +39,6 @@ func TestStatusLineNamesOnlyTheDevice(t *testing.T) {
 	}
 }
 
-// The corner used to hold a green dot labelled 在线, which was true whenever the
-// window was open and so told the user nothing. A dot that never changes is
-// worse than no dot: it reads as a control.
 func TestPageFollowsAppearanceChanges(t *testing.T) {
 	s := &HomeViewState{}
 	var theme *ui.Theme
@@ -71,6 +66,9 @@ func TestPageFollowsAppearanceChanges(t *testing.T) {
 	}
 }
 
+// The corner used to hold a green dot labelled 在线, which was true whenever the
+// window was open and so told the user nothing. A dot that never changes is
+// worse than no dot: it reads as a control.
 func TestTopBarHasNoAlwaysOnPresenceDot(t *testing.T) {
 	tester := renderPageModel(t, 1180, 760, pageModel{alias: "This-PC"})
 
@@ -241,6 +239,63 @@ func TestInvalidFileMarksTheRowUnavailable(t *testing.T) {
 	}
 }
 
+func TestDropExtendsSelectionWithoutSending(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.txt"), filepath.Join(dir, "b.txt")
+	for _, path := range []string{a, b} {
+		if err := os.WriteFile(path, []byte("abc"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &HomeViewState{}
+	rows := deviceRows([]app.Device{{Alias: "Phone", Fingerprint: "fp"}}, nil)
+	tester := ui.NewTester(func(c *ui.Context) {
+		s.renderPage(c, pageModel{
+			devices: rows, target: s.snapshotTarget(), selected: s.snapshotSelected(),
+			notice: s.takeNotice(), settingsUp: s.settingsOpen,
+		})
+	}, 1020, 640)
+	for range 5 {
+		if button, ok := tester.Access("选择设备 Phone"); ok && button.Focused {
+			break
+		}
+		tester.Key(0, ui.KeyTab)
+	}
+	tester.Key(0, ui.KeyEnter)
+	if s.snapshotTarget() != "fp" || !tester.HasText("先选择文件") {
+		t.Fatalf("keyboard selection failed: %v", tester.Texts())
+	}
+	if !tester.DragFiles(700, 320) || !tester.HasText("松开以添加文件") {
+		t.Fatal("workbench did not highlight on drag")
+	}
+	if !tester.DropFiles(700, 320, a, a, dir) || !tester.HasText("已跳过 1 个") {
+		t.Fatalf("missing notice for skipped folder: %v", tester.Texts())
+	}
+	if !tester.DropFiles(700, 320, a, b) {
+		t.Fatal("workbench refused the drop")
+	}
+	if got := s.snapshotSelected(); len(got) != 2 || got[0].Path != a || got[1].Path != b || len(s.snapshotSends()) != 0 {
+		t.Fatalf("unexpected selection or transfer after drop: %+v", got)
+	}
+	for _, want := range []string{"2 个文件", "6 B", "发送给 Phone"} {
+		if !tester.HasText(want) {
+			t.Errorf("missing %q after drop: %v", want, tester.Texts())
+		}
+	}
+	for _, button := range []string{"关闭提示", "移除文件 a.txt", "设置"} {
+		if err := tester.Click(button); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !s.settingsOpen || !tester.HasText("设备别名") {
+		t.Fatal("settings did not open")
+	}
+	tester.DropFiles(940, 300, a)
+	if got := s.snapshotSelected(); len(got) != 1 || got[0].Path != b || s.takeNotice() != "" {
+		t.Fatalf("drop while editing settings changed selection: %v", got)
+	}
+}
+
 func TestDeviceRowsRenderAliasAndAddress(t *testing.T) {
 	tester := renderPageModel(t, 1180, 760, pageModel{
 		alias: "This-PC",
@@ -388,7 +443,8 @@ func TestSendProgressRendersPercentAndCancel(t *testing.T) {
 
 func TestOfflineDeviceKeepsItsFailedSend(t *testing.T) {
 	tester := renderPageModel(t, 1180, 760, pageModel{
-		alias: "This-PC",
+		alias:      "This-PC",
+		searchOver: true,
 		devices: []deviceRow{{
 			key:     "unknown",
 			alias:   "已离线设备",
@@ -401,7 +457,7 @@ func TestOfflineDeviceKeepsItsFailedSend(t *testing.T) {
 		}},
 	})
 
-	for _, want := range []string{"已离线设备", "地址未知", "离线", "目标设备已离线", "重置"} {
+	for _, want := range []string{"附近设备 (0)", "刷新", "等待附近设备", "已离线设备", "地址未知", "离线", "目标设备已离线", "重置"} {
 		if !tester.HasText(want) {
 			t.Errorf("offline card is missing %q; texts = %v", want, tester.Texts())
 		}
@@ -430,14 +486,31 @@ func TestOfferDialogRendersSenderAndBothAnswers(t *testing.T) {
 	}
 }
 
-func TestNoticeRendersInWarningColor(t *testing.T) {
+func TestNoticeRendersWithDismissButton(t *testing.T) {
 	tester := renderPageModel(t, 1180, 760, pageModel{
 		alias:  "This-PC",
 		notice: "配置读取失败，已使用默认设置",
 	})
 
-	if !tester.HasText("配置读取失败，已使用默认设置") {
+	if !tester.HasText("配置读取失败，已使用默认设置") || !tester.HasText("关闭提示") {
 		t.Errorf("notice is not drawn; texts = %v", tester.Texts())
+	}
+}
+
+func TestSettingsDialogOnlyRendersWhenOpen(t *testing.T) {
+	closed := renderPageModel(t, 1180, 760, pageModel{alias: "This-PC"})
+	if closed.HasText("设备别名") {
+		t.Error("the settings dialog renders while closed")
+	}
+
+	open := renderPageModel(t, 1180, 760, pageModel{
+		alias:      "This-PC",
+		settingsUp: true,
+	})
+	for _, want := range []string{"设置", "设备别名", "接收保存目录", "浏览", "接收批准策略", "每次询问", "关于", "保存"} {
+		if !open.HasText(want) {
+			t.Errorf("open settings dialog is missing %q; texts = %v", want, open.Texts())
+		}
 	}
 }
 
@@ -454,22 +527,52 @@ func TestDesktopVersion(t *testing.T) {
 	}
 }
 
-func TestSettingsDialogOnlyRendersWhenOpen(t *testing.T) {
-	closed := renderPageModel(t, 1180, 760, pageModel{alias: "This-PC"})
-	if closed.HasText("保存后需要重启应用才能生效。") {
-		t.Error("the settings dialog renders while closed")
+func TestOfferTakesPriorityAndPreservesSettingsDraft(t *testing.T) {
+	home := isolateDesktopConfigEnv(t)
+	active := filepath.Join(home, "active")
+	application, err := app.NewUI(app.UIConfig{Alias: "This-PC", ReceiveDir: active})
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	open := renderPageModel(t, 1180, 760, pageModel{
-		alias:      "This-PC",
-		version:    "v0.1.0",
-		protocol:   "2.2",
-		settingsUp: true,
-	})
-	for _, want := range []string{"设置", "设备别名", "接收保存目录", "接收批准策略", "每次询问", "关于", "LocalSend Go", "v0.1.0", "LocalSend v2.2", "Apache-2.0", "保存"} {
-		if !open.HasText(want) {
-			t.Errorf("open settings dialog is missing %q; texts = %v", want, open.Texts())
+	t.Cleanup(func() { _ = application.Close() })
+	s := &HomeViewState{
+		app: application, version: desktopVersion(version, ""), receiveDir: active,
+		cfg: desktopConfig{Alias: "saved", ReceiveDir: filepath.Join(home, "next-start")},
+	}
+	var offer *offerModel
+	tester := ui.NewTester(func(c *ui.Context) {
+		m := s.pageModel(c.Now())
+		m.offer = offer
+		s.renderPage(c, m)
+	}, 1020, 640)
+	if err := tester.Click("设置"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"关于", s.version, "LocalSend v2.2", "Apache-2.0"} {
+		if !tester.HasText(want) {
+			t.Fatalf("missing %q in settings: %v", want, tester.Texts())
 		}
+	}
+	s.settings.alias = "draft"
+	offer = &offerModel{id: "incoming", senderAlias: strings.Repeat("手机", 40)}
+	tester.Frame()
+	tester.Key(0, ui.KeyEscape)
+	if tester.HasText("设备别名") || !tester.HasText("保存到 "+active) || tester.HasText("next-start") {
+		t.Fatalf("expected only the active destination during an offer: %v", tester.Texts())
+	}
+	for _, name := range []string{"拒绝", "接收"} {
+		if answer, ok := tester.Access(name); !ok || answer.Offscreen {
+			t.Fatalf("missing answer %q during offer", name)
+		}
+	}
+	offer = nil
+	tester.Frame()
+	if field, ok := tester.Access("alias"); !ok || field.Value != "draft" {
+		t.Fatalf("draft was lost: %q", field.Value)
+	}
+	tester.Key(0, ui.KeyEscape)
+	if s.settingsOpen || tester.HasText("设备别名") || s.cfg.Alias != "saved" {
+		t.Fatal("Escape did not discard the draft")
 	}
 }
 

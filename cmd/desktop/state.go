@@ -19,12 +19,15 @@ import (
 type HomeViewState struct {
 	mu sync.Mutex
 
-	app      *app.App
-	win      *mygo.Window
-	stopApp  context.CancelFunc
-	version  string
-	cfg      desktopConfig
-	selected []selectedFile
+	app     *app.App
+	win     *mygo.Window
+	stopApp context.CancelFunc
+	version string
+	// cfg holds the latest saved settings. The running receiver keeps its
+	// original destination until the next launch.
+	receiveDir string
+	cfg        desktopConfig
+	selected   []selectedFile
 	// target is the device the next send goes to, by deviceSendKey. Clicking a
 	// card selects it; only the send button starts a transfer, so a misclick
 	// cannot put a file on someone else's machine.
@@ -121,10 +124,11 @@ func newHomeState() (*HomeViewState, error) {
 	}
 
 	s := &HomeViewState{
-		app:     application,
-		version: desktopVersion(version, mygo.App.Version()),
-		cfg:     cfg,
-		sends:   make(map[string]*sendState),
+		app:        application,
+		version:    desktopVersion(version, mygo.App.Version()),
+		receiveDir: cfg.ReceiveDir,
+		cfg:        cfg,
+		sends:      make(map[string]*sendState),
 		settings: settingsForm{
 			alias:       cfg.Alias,
 			receiveDir:  cfg.ReceiveDir,
@@ -275,11 +279,7 @@ func (s *HomeViewState) refreshDevices() {
 	s.winInvalidate()
 }
 
-func (s *HomeViewState) currentAlias() string {
-	return s.app.Info().Alias
-}
-
-func (s *HomeViewState) pickFiles(appendToSelection bool) {
+func (s *HomeViewState) pickFiles() {
 	s.mu.Lock()
 	win := s.win
 	s.mu.Unlock()
@@ -292,40 +292,44 @@ func (s *HomeViewState) pickFiles(appendToSelection bool) {
 		s.setNotice(fmt.Sprintf("打开文件选择器失败：%v", err))
 		return
 	}
+	s.addFiles(paths)
+}
+
+// A drop and the native picker both extend the queue. Read metadata outside
+// the lock so a slow drive cannot block the transfer callbacks.
+func (s *HomeViewState) addFiles(paths []string) {
 	if len(paths) == 0 {
 		return
 	}
-
-	s.mu.Lock()
-	if !appendToSelection {
-		s.selected = nil
-	}
-	seen := make(map[string]struct{}, len(s.selected))
-	for _, file := range s.selected {
+	files := s.snapshotSelected()
+	seen := make(map[string]struct{}, len(files))
+	for _, file := range files {
 		seen[file.Path] = struct{}{}
 	}
-	var skipped []string
+	var skipped int
 	for _, path := range paths {
 		path = filepath.Clean(path)
 		if _, ok := seen[path]; ok {
 			continue
 		}
+		seen[path] = struct{}{}
 		info, err := os.Stat(path)
-		if err != nil || info.IsDir() {
-			skipped = append(skipped, filepath.Base(path))
+		if err != nil || !info.Mode().IsRegular() {
+			skipped++
 			continue
 		}
-		seen[path] = struct{}{}
-		s.selected = append(s.selected, selectedFile{
+		files = append(files, selectedFile{
 			Path: path,
 			Name: filepath.Base(path),
 			Size: info.Size(),
 		})
 	}
-	s.mu.Unlock()
-	if len(skipped) > 0 {
-		s.setNotice(fmt.Sprintf("已跳过不可用文件：%s", strings.Join(skipped, "、")))
+	s.mu.Lock()
+	s.selected = files
+	if skipped > 0 {
+		s.notice = fmt.Sprintf("已跳过 %d 个文件夹或不可用的文件", skipped)
 	}
+	s.mu.Unlock()
 	s.winInvalidate()
 }
 
@@ -395,7 +399,7 @@ func (s *HomeViewState) startSend(device app.Device) {
 		return
 	}
 	if len(files) == 0 {
-		s.setNotice("请先在左侧选择要发送的文件")
+		s.setNotice("请先选择要发送的文件")
 		return
 	}
 
@@ -428,7 +432,7 @@ func (s *HomeViewState) validateSelectedFiles() ([]string, []string) {
 	for i := range s.selected {
 		file := &s.selected[i]
 		info, err := os.Stat(file.Path)
-		if err != nil || info.IsDir() {
+		if err != nil || !info.Mode().IsRegular() {
 			file.Err = "文件已不存在或不是文件"
 			invalid = append(invalid, file.Name)
 			continue
@@ -676,6 +680,23 @@ func (s *HomeViewState) openSettings() {
 		approvalIdx: approvalIndex(approvalFromString(s.cfg.ReceiveApproval)),
 	}
 	s.settingsOpen = true
+	s.winInvalidate()
+}
+
+func (s *HomeViewState) pickReceiveDir() {
+	s.mu.Lock()
+	win := s.win
+	s.mu.Unlock()
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent: win, Title: "选择接收目录", Directory: true,
+		DefaultPath: s.settings.receiveDir,
+	})
+	if err != nil {
+		s.settings.err = fmt.Sprintf("无法选择目录，%v", err)
+	} else if len(paths) > 0 {
+		s.settings.receiveDir = paths[0]
+		s.settings.err = ""
+	}
 	s.winInvalidate()
 }
 

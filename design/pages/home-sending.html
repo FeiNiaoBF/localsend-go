@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>发送与设备 · 页面设计</title>
+<link rel="stylesheet" href="localsend-go.css">
+</head>
+<body>
+<header class="doc-header">
+  <h1>发送与设备</h1>
+  <p>首页 · 有设备、有文件、传输进行中</p>
+  <nav class="doc-nav" aria-label="页面列表"><a href="home-sending.html" aria-current="page">发送与设备</a><a href="searching.html">搜索设备</a><a href="no-devices.html">未发现设备</a><a href="offer.html">接收请求</a><a href="settings.html">设置</a></nav>
+</header>
+<main class="doc-layout">
+  <section class="doc-canvas" aria-label="窗口">
+    <div class="win" data-theme="dark" id="win">
+    <div class="doc-bar" role="group" aria-label="主题">
+      <button type="button" data-set-theme="dark" aria-pressed="true">深色</button>
+      <button type="button" data-set-theme="light" aria-pressed="false">浅色</button>
+    </div>
+      <header class="win-top">
+        <svg class="win-mark" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#0d151f" stroke="#385064"/><rect x="3" y="3" width="58" height="58" rx="12" fill="#15212e"/><rect x="8" y="21" width="34" height="6" fill="#76dcff"/><circle cx="8" cy="24" r="3" fill="#76dcff"/><path d="M40 16 L48 24 L40 32 Z" fill="#76dcff"/><rect x="22" y="37" width="34" height="6" fill="#ecf6ff"/><circle cx="56" cy="40" r="3" fill="#ecf6ff"/><path d="M24 32 L16 40 L24 48 Z" fill="#ecf6ff"/></svg>
+        <span class="win-brand">LocalSend Go</span>
+        <span class="grow"></span>
+        <span class="win-alias" title="DESKTOP-LK0TT01">DESKTOP-LK0TT01</span>
+        <button type="button" class="btn" aria-label="设置">设置</button>
+      </header>
+      <div class="win-body">
+        <aside class="panel devices" aria-label="附近设备">
+          <div class="panel-head">
+            <h2>附近设备 (4)</h2>
+            <span class="grow"></span>
+            
+          </div>
+          <div class="device-cls device selected">
+            <div class="device-head" role="button" tabindex="0" aria-label="选择设备 Studio-PC">
+              <span class="avatar" aria-hidden="true">SP</span>
+              <span class="device-id">
+                <span class="device-name" title="Studio-PC">Studio-PC</span>
+                <span class="device-addr">192.168.1.77</span>
+              </span>
+              <svg class="device-mark device-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12L9.5 17.5L20 6.5"/></svg>
+            </div>
+          </div>
+          <div class="device-cls device">
+            <div class="device-head" role="button" tabindex="0" aria-label="选择设备 Android 手机">
+              <span class="avatar" aria-hidden="true">A</span>
+              <span class="device-id">
+                <span class="device-name" title="Android 手机">Android 手机</span>
+                <span class="device-addr">192.168.1.23</span>
+              </span>
+              
+            </div>
+            <div class="device-send">
+              <div class="send-line"><span class="name">设计稿-v3.fig</span><span class="pct">46%</span></div>
+              <span class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0.46"><i style="width: 46%"></i></span>
+              <div class="send-foot"><span class="dim">12.4 MiB/s</span><span class="shake"></span><button type="button" class="btn small">取消</button></div>
+            </div>          </div>
+          <div class="device-cls device offline">
+            <div class="device-head" role="button" tabindex="0" aria-label="选择设备 Gone-Laptop">
+              <span class="avatar" aria-hidden="true">GL</span>
+              <span class="device-id">
+                <span class="device-name" title="Gone-Laptop">Gone-Laptop</span>
+                <span class="device-addr">192.168.1.99</span>
+              </span>
+              <span class="device-offline">离线</span>
+            </div>
+            <div class="device-send">
+              <div class="send-foot"><span class="send-result danger">目标设备已离线</span><span class="shake"></span><button type="button" class="btn small">重置</button></div>
+            </div>          </div>
+          <div class="device-cls device">
+            <div class="device-head" role="button" tabindex="0" aria-label="选择设备 Yeekox-PC">
+              <span class="avatar" aria-hidden="true">Y</span>
+              <span class="device-id">
+                <span class="device-name" title="Yeekox-PC">Yeekox-PC</span>
+                <span class="device-addr">192.168.1.10</span>
+              </span>
+              
+            </div>
+            <div class="device-send">
+              <div class="send-foot"><span class="send-result ok">发送完成</span><span class="shake"></span><button type="button" class="btn small">重置</button></div>
+            </div>          </div>
+        </aside>
+        <section class="panel workbench" aria-label="发送文件">
+          <div class="panel-head">
+            <h2>发送文件</h2>
+            <span class="grow"></span>
+            <span class="stat">4 个文件 <span class="dim">268.1 MiB</span></span>
+          </div>
+          <div class="files" role="list" aria-label="已选文件">
+            <div class="file-row" role="listitem">
+              <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H6Q4 3 4 5V19Q4 21 6 21H18Q20 21 20 19V10Z M13 3V10H20 M8 14H16 M8 17H13"/></svg>
+              <span class="file-name" title="设计稿-v3.fig">设计稿-v3.fig</span>
+              <span class="file-size">18.0 MiB</span>
+              <button type="button" class="file-x" aria-label="移除文件 设计稿-v3.fig">×</button>
+            </div>
+            <div class="file-row" role="listitem">
+              <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H6Q4 3 4 5V19Q4 21 6 21H18Q20 21 20 19V10Z M13 3V10H20 M8 14H16 M8 17H13"/></svg>
+              <span class="file-name" title="季度报告.pdf">季度报告.pdf</span>
+              <span class="file-size">8.0 MiB</span>
+              <button type="button" class="file-x" aria-label="移除文件 季度报告.pdf">×</button>
+            </div>
+            <div class="file-row" role="listitem">
+              <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H6Q4 3 4 5V19Q4 21 6 21H18Q20 21 20 19V10Z M13 3V10H20 M8 14H16 M8 17H13"/></svg>
+              <span class="file-name" title="demo.mp4">demo.mp4</span>
+              <span class="file-size">240.0 MiB</span>
+              <button type="button" class="file-x" aria-label="移除文件 demo.mp4">×</button>
+            </div>
+            <div class="file-row invalid" role="listitem">
+              <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H6Q4 3 4 5V19Q4 21 6 21H18Q20 21 20 19V10Z M13 3V10H20 M8 14H16 M8 17H13"/></svg>
+              <span class="file-name" title="old.zip">old.zip</span>
+              <span class="file-size">2.1 MiB</span>
+              <button type="button" class="file-x" aria-label="移除文件 old.zip">×</button>
+            </div>
+          </div>
+          <div class="workfoot">
+            <button type="button" class="btn h40">添加文件</button><button type="button" class="btn h40">清空</button>
+            <span class="grow"></span>
+            <button type="button" class="btn primary send" title="发送给 Studio-PC">发送给 Studio-PC</button>          </div>
+        </section>
+      </div>
+
+    </div>
+  </section>
+  <aside class="doc-notes" aria-label="页面说明">
+    <h2>页面说明</h2>
+    <section class="doc-note"><h3>主题</h3><p>网页版用右上角的<b>深色 / 浅色</b>按钮切换，应用内跟随系统。颜色取自 <code>cmd/desktop/theme.go</code>，默认画深色。</p></section><section class="doc-note"><h3>窗口</h3><p>截图尺寸是桌面端默认的 <b>1180×760</b>，最小 1020×640。设备栏固定 336 px，工作区占剩下的宽度。</p></section><section class="doc-note"><h3>设备栏</h3><p>标题写台数。每张卡片先显示头像、别名和地址，下面是传输状态：进度、百分比、速率和取消；终态只留结果和<b>重置</b>。离线设备留在原处，别名变红并标出<b>离线</b>。</p></section><section class="doc-note"><h3>工作区</h3><p>上方显示文件数量和总大小，中间是可滚动的文件列表，文件名过长时截断并提示全路径。失效文件留在列表里，名字变红并追加<b>，文件不可用</b>。</p></section><section class="doc-note"><h3>底部操作条</h3><p>左侧是<b>添加文件</b>和<b>清空</b>，右侧主按钮写明目标设备；不满足发送条件时按钮变灰，文字说明缺什么。</p></section><section class="doc-note"><h3>静态示意</h3><p>这是用真实文案拼出的一个状态，按钮和输入框不会改变页面。</p></section>
+  </aside>
+</main>
+<script>
+(function () {
+  var win = document.getElementById('win');
+  var theme = 'dark';
+  try { theme = localStorage.getItem('lsgo-page-theme') || 'dark'; } catch (e) {}
+  win.setAttribute('data-theme', theme);
+  var seg = document.querySelector('.seg');
+  var themeBtns = Array.prototype.slice.call(document.querySelectorAll('[data-set-theme]'));
+  function syncTheme() {
+    themeBtns.forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-set-theme') === theme ? 'true' : 'false');
+    });
+  }
+  syncTheme();
+  themeBtns.forEach(function (b) {
+    b.addEventListener('click', function () {
+      theme = b.getAttribute('data-set-theme');
+      win.setAttribute('data-theme', theme);
+      syncTheme();
+      try { localStorage.setItem('lsgo-page-theme', theme); } catch (e) {}
+    });
+  });
+  if (seg) {
+    var segs = seg.querySelectorAll('button');
+    segs.forEach(function (b, i) {
+      b.addEventListener('click', function () {
+        segs.forEach(function (o, j) { o.setAttribute('aria-pressed', j === i ? 'true' : 'false'); });
+      });
+    });
+  }
+})();
+</script>
+
+</body>
+</html>

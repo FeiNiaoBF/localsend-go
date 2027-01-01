@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>未发现设备 · 页面设计</title>
+<link rel="stylesheet" href="localsend-go.css">
+</head>
+<body>
+<header class="doc-header">
+  <h1>未发现设备</h1>
+  <p>首页 · 搜索窗口结束，仍为空</p>
+  <nav class="doc-nav" aria-label="页面列表"><a href="home-sending.html">发送与设备</a><a href="searching.html">搜索设备</a><a href="no-devices.html" aria-current="page">未发现设备</a><a href="offer.html">接收请求</a><a href="settings.html">设置</a></nav>
+</header>
+<main class="doc-layout">
+  <section class="doc-canvas" aria-label="窗口">
+    <div class="win" data-theme="dark" id="win">
+    <div class="doc-bar" role="group" aria-label="主题">
+      <button type="button" data-set-theme="dark" aria-pressed="true">深色</button>
+      <button type="button" data-set-theme="light" aria-pressed="false">浅色</button>
+    </div>
+      <header class="win-top">
+        <svg class="win-mark" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="#0d151f" stroke="#385064"/><rect x="3" y="3" width="58" height="58" rx="12" fill="#15212e"/><rect x="8" y="21" width="34" height="6" fill="#76dcff"/><circle cx="8" cy="24" r="3" fill="#76dcff"/><path d="M40 16 L48 24 L40 32 Z" fill="#76dcff"/><rect x="22" y="37" width="34" height="6" fill="#ecf6ff"/><circle cx="56" cy="40" r="3" fill="#ecf6ff"/><path d="M24 32 L16 40 L24 48 Z" fill="#ecf6ff"/></svg>
+        <span class="win-brand">LocalSend Go</span>
+        <span class="grow"></span>
+        <span class="win-alias" title="DESKTOP-LK0TT01">DESKTOP-LK0TT01</span>
+        <button type="button" class="btn" aria-label="设置">设置</button>
+      </header>
+      <div class="win-body">
+        <aside class="panel devices" aria-label="附近设备">
+          <div class="panel-head">
+            <h2>附近设备 (0)</h2>
+            <span class="grow"></span>
+            
+          </div>
+          <div class="device-empty fill">
+            <svg class="nearby-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16H4Q2 16 2 14V6Q2 4 4 4H17Q19 4 19 6V7 M9 16V20 M5 20H12 M15 11Q15 10 16 10H21Q22 10 22 11V20Q22 21 21 21H16Q15 21 15 20Z M18 18.5H19"/></svg>
+            <p>附近没有发现设备</p>
+            <button type="button" class="btn">刷新</button>
+          </div>
+        </aside>
+        <section class="panel workbench" aria-label="发送文件">
+          <div class="panel-head">
+            <h2>发送文件</h2>
+            <span class="grow"></span>
+            
+          </div>
+          <div class="empty-work">
+            <svg class="folder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8V6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z M8.5 14L12 10.5L15.5 14 M12 11V17"/></svg>
+            <h3>准备发送</h3>
+            <p>拖放文件到这里，或从电脑中选择文件</p>
+            <button type="button" class="btn primary pick">选择文件</button>
+          </div>
+          <div class="workfoot">
+            
+            <span class="grow"></span>
+            <button type="button" class="btn send disabled" disabled title="等待附近设备">等待附近设备</button>          </div>
+        </section>
+      </div>
+
+    </div>
+  </section>
+  <aside class="doc-notes" aria-label="页面说明">
+    <h2>页面说明</h2>
+    <section class="doc-note"><h3>主题</h3><p>网页版用右上角的<b>深色 / 浅色</b>按钮切换，应用内跟随系统。颜色取自 <code>cmd/desktop/theme.go</code>，默认画深色。</p></section><section class="doc-note"><h3>窗口</h3><p>截图尺寸是桌面端默认的 <b>1180×760</b>，最小 1020×640。设备栏固定 336 px，工作区占剩下的宽度。</p></section><section class="doc-note"><h3>搜索结束</h3><p>8 秒后仍在空列表，转圈换成图标、<b>附近没有发现设备</b>和<b>刷新</b>。点刷新会重新公告并重新开始 8 秒窗口。</p></section><section class="doc-note"><h3>和上一页的关系</h3><p>两张图只有设备栏中间那块不同，其余位置一致。</p></section><section class="doc-note"><h3>静态示意</h3><p>按钮不会真的重新搜索。</p></section>
+  </aside>
+</main>
+<script>
+(function () {
+  var win = document.getElementById('win');
+  var theme = 'dark';
+  try { theme = localStorage.getItem('lsgo-page-theme') || 'dark'; } catch (e) {}
+  win.setAttribute('data-theme', theme);
+  var seg = document.querySelector('.seg');
+  var themeBtns = Array.prototype.slice.call(document.querySelectorAll('[data-set-theme]'));
+  function syncTheme() {
+    themeBtns.forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-set-theme') === theme ? 'true' : 'false');
+    });
+  }
+  syncTheme();
+  themeBtns.forEach(function (b) {
+    b.addEventListener('click', function () {
+      theme = b.getAttribute('data-set-theme');
+      win.setAttribute('data-theme', theme);
+      syncTheme();
+      try { localStorage.setItem('lsgo-page-theme', theme); } catch (e) {}
+    });
+  });
+  if (seg) {
+    var segs = seg.querySelectorAll('button');
+    segs.forEach(function (b, i) {
+      b.addEventListener('click', function () {
+        segs.forEach(function (o, j) { o.setAttribute('aria-pressed', j === i ? 'true' : 'false'); });
+      });
+    });
+  }
+})();
+</script>
+
+</body>
+</html>

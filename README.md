@@ -10,7 +10,7 @@
 [![License](https://img.shields.io/github/license/FeiNiaoBF/localsend-go)](LICENSE)
 [![Go version](https://img.shields.io/github/go-mod/go-version/FeiNiaoBF/localsend-go)](go.mod)
 
-**Windows 安装包为 [0.2.0 预发布版](#windows-安装包)。** 本仓库的 [0.3.0 源码](#桌面端源码) 增加了浅色主题、文件拖放和接收目录选择。0.3.0 尚未发布，CLI 也需从源码运行。
+**Windows 安装包为 [0.3.0 预发布版](#windows-安装包)。** 这一版增加了浅色主题、文件拖放和接收目录选择。CLI 仍需从源码运行。
 
 [功能](#功能), [快速开始](#快速开始), [兼容性](#兼容性与状态), [安全](#安全边界), [文档](#文档), [开发](#开发)
 
@@ -25,7 +25,7 @@
 
 ### Windows 安装包
 
-从 [v0.2.0 Pre-release](https://github.com/FeiNiaoBF/localsend-go/releases/tag/v0.2.0) 下载 `localsend-go-setup-0.2.0-amd64.exe` 和 `SHA256SUMS`。安装包未签名，Windows SmartScreen 可能显示提示。安装包不含 CLI。
+从 [v0.3.0 Pre-release](https://github.com/FeiNiaoBF/localsend-go/releases/tag/v0.3.0) 下载 `localsend-go-setup-0.3.0-amd64.exe` 和 `SHA256SUMS`。安装包未签名，Windows SmartScreen 可能显示提示。安装包不含 CLI。
 
 ### 桌面端源码
 
@@ -41,7 +41,7 @@ go run -tags mygo ./cmd/desktop
 go build -tags mygo -ldflags "-H=windowsgui -X main.version=v0.3.0" -o bin/localsend-go-desktop-0.3.0.exe ./cmd/desktop
 ```
 
-#### 用 0.3.0 源码收发文件
+#### 用 0.3.0 收发文件
 
 1. 两台设备接入同一局域网，打开各自的客户端。左侧“附近设备”列出可用设备。搜索 8 秒仍为空时，点“刷新”重新公告。
 2. 将文件拖到右侧“发送文件”区域，或点“选择文件”。重复路径会合并，文件夹会跳过。检查文件数量和总大小。
@@ -101,7 +101,7 @@ go run ./cmd/cli send -to https://192.168.1.20:53317 `
 | --- | --- |
 | 协议 | LocalSend v2.2，wire `version` 为 `"2.2"` |
 | 官方客户端 | CLI 1.18.2 双向收发；GUI 1.19.0 双向收发；目标 1.18.2 GUI 未复测 |
-| 桌面 | Windows 11 x64，MyGo 原生界面。0.2.0 提供预发布安装包，0.3.0 源码改动已做离屏测试 |
+| 桌面 | Windows 11 x64，MyGo 原生界面。0.3.0 提供预发布安装包 |
 | CLI | Windows 实测；Linux/macOS 仅交叉编译 |
 | 未覆盖 | PIN、官方错误注入、部分接受、并行发送、断点续传、IPv6 组播、legacy 扫描、跨 VLAN/VPN |
 
